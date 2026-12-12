@@ -13,7 +13,7 @@
 // 로그인한 상태면 뒤이어 Supabase(인터넷 서버)에도 저장합니다.
 const KEY = 'planner.v1';
 const KINDS = ['todos', 'workouts', 'study', 'events'];   // Supabase의 표 이름과 같아요
-const APP_VERSION = '2026.12.12-11';   // 고칠 때마다 올려요. 설정 화면에 보여요
+const APP_VERSION = '2026.12.12-12';   // 고칠 때마다 올려요. 설정 화면에 보여요
 const empty = () => ({ todos: [], workouts: [], study: [], events: [], timer: null });
 
 // config.js에 주소와 키가 있으면 Supabase에 연결, 없으면 null (이 기기에만 저장)
@@ -291,7 +291,7 @@ function renderDay() {
       <span class="main">${x.time ? `<b>${esc(x.time)}</b> ` : ''}${esc(x.title)} <span class="meta">· ${esc(x.cat || '')}${x.remind === -1 && x.notify_at ? ` · 알림 ${atLabel(x.notify_at)}` : x.remind != null ? ` · 알림 ${x.remind === 0 ? '정시' : x.remind >= 1440 ? '하루 전' : x.remind >= 60 ? (x.remind / 60) + '시간 전' : x.remind + '분 전'}` : ''}</span></span>
       <button class="del" type="button" aria-label="일정 지우기">×</button></div>`).join('')}
     ${todos.map(x => `<p>${x.done ? '✓' : '○'} ${esc(x.text)}</p>`).join('')}
-    ${gym.map(x => `<p><i class="dot w"></i> ${esc(x.name)} · ${setsText(x)}</p>`).join('')}
+    ${gym.map(x => `<div class="gymday"><p><i class="dot w"></i> ${esc(x.name)}${x.detail?.length ? '' : ' · ' + setsText(x)}</p>${setsLines(x)}</div>`).join('')}
     ${total ? `<p><i class="dot s"></i> 공부 ${mins(total)}</p>` : ''}
     ${!evs.length && !todos.length && !gym.length && !total ? '<p class="meta">기록이 없어요</p>' : ''}`;
 }
@@ -378,6 +378,12 @@ const readSets = () => setDraft.filter(d => +d.reps > 0).map(d => {
   return drops.length ? { ...toNum(d), drops } : toNum(d);
 });
 // 기록을 글로: 새 방식 "60kg×10, 70kg×8" / 예전 방식 "3세트 × 10회 · 60kg"
+// 새 방식 기록을 세트 순서대로 한 줄씩: "1세트  20kg×12", "2세트  30kg×4 → 25kg×8 드롭"
+function setsLines(x) {
+  if (!Array.isArray(x.detail) || !x.detail.length) return '';
+  const one = d => `${d.kg != null ? d.kg + 'kg' : '맨몸'}×${d.reps}`;
+  return `<ol class="setlines">${x.detail.map((d, i) => `<li><b>${i + 1}세트</b><span>${[d, ...(d.drops || [])].map(one).map(esc).join(' → ')}${d.drops?.length ? ' <em>드롭</em>' : ''}</span></li>`).join('')}</ol>`;
+}
 function setsText(x) {
   const one = d => `${d.kg != null ? d.kg + 'kg' : '맨몸'}×${d.reps}`;
   // 드롭세트는 화살표로 이어서: 80kg×6→60kg×6→40kg×8
@@ -412,7 +418,7 @@ function renderGym() {
   $('gymAllBtn').textContent = gymAll ? `${part ? part.name : ''}만 보기` : '전체 보기';
   $('gymList').innerHTML = list.length ? list.map(x => `
     <li data-id="${esc(x.id)}"><span class="main">${gymAll ? `<span class="tag">${esc(partOf(x.name))}</span>` : ''}${esc(x.name)}
-      <span class="meta">${pretty(x.date)} · ${setsText(x)}</span></span>
+      <span class="meta">${pretty(x.date)}${x.detail?.length ? ` · ${x.detail.length}세트` : ' · ' + setsText(x)}</span>${setsLines(x)}</span>
       <button class="del" aria-label="삭제">×</button></li>`).join('') : '<li class="empty">아직 기록이 없어요</li>';
 }
 function openAdd(mode) {

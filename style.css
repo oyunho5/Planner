@@ -200,3 +200,10 @@ select{min-height:44px;font:inherit;font-size:16px;padding:0 12px;border:1px sol
 .droprow{padding-left:14px;grid-template-columns:28px minmax(0,1fr) minmax(0,1fr) 38px 40px}
 .droprow .setno{color:var(--soft)}
 .setrow .del{width:40px}
+
+.setlines{list-style:none;margin:6px 0 2px;padding:0;font-size:14px;font-variant-numeric:tabular-nums}
+.setlines li{display:flex;gap:10px;padding:1px 0;border:0!important}
+.setlines b{flex:none;width:3.2em;font-weight:600;color:var(--soft)}
+.setlines em{font-style:normal;font-size:11px;border:1px solid var(--line);border-radius:6px;padding:0 5px;margin-left:4px;color:var(--soft)}
+.gymday p{margin:4px 0 0}
+.gymday .setlines{margin-left:12px}

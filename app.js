@@ -13,7 +13,7 @@
 // 로그인한 상태면 뒤이어 Supabase(인터넷 서버)에도 저장합니다.
 const KEY = 'planner.v1';
 const KINDS = ['todos', 'workouts', 'study', 'events'];   // Supabase의 표 이름과 같아요
-const APP_VERSION = '2026.12.12-14';   // 고칠 때마다 올려요. 설정 화면에 보여요
+const APP_VERSION = '2026.12.12-15';   // 고칠 때마다 올려요. 설정 화면에 보여요
 const empty = () => ({ todos: [], workouts: [], study: [], events: [], timer: null });
 
 // config.js에 주소와 키가 있으면 Supabase에 연결, 없으면 null (이 기기에만 저장)
@@ -594,8 +594,8 @@ $('timerBtn').addEventListener('click', () => {
 });
 // 직접 추가: 날짜 + 시작 시각 + 끝 시각 → 공부한 분은 자동 계산
 // 끝이 시작보다 이르면 자정을 넘긴 걸로 봐요 (예: 23:00 → 01:00 = 2시간)
-function manualRange() {
-  const date = $('studyDate').value || today(), a = $('studyStart').value, b = $('studyEnd').value;
+function manualRange() { return timeRange($('studyDate').value || today(), $('studyStart').value, $('studyEnd').value); }
+function timeRange(date, a, b) {
   if (!a || !b) return null;
   const st = parse(date); const [ah, am] = a.split(':').map(Number); st.setHours(ah, am, 0, 0);
   const en = parse(date); const [bh, bm] = b.split(':').map(Number); en.setHours(bh, bm, 0, 0);
@@ -616,7 +616,46 @@ $('studyForm').addEventListener('submit', e => {
 });
 // 목록: 머리줄을 누르면 펼치기/접기, 안쪽 × 는 그 한 번의 기록만 지우기
 let openGroup = '';
+// 기록 고치기: "수정"을 누르면 그 줄이 입력칸으로 바뀌어요 (공부 이름, 날짜, 시작·끝 시각)
+let editId = '';
+function editForm(x) {
+  return `<form class="sedit" data-id="${esc(x.id)}">
+    <input name="subject" value="${esc(x.subject || '')}" placeholder="공부 이름" list="subjects" required>
+    <input name="date" type="date" value="${esc(x.date)}" required>
+    <div class="row three"><label>시작<input name="start" type="time" value="${x.start_at ? hm(x.start_at) : ''}"></label>
+      <label>끝<input name="end" type="time" value="${x.end_at ? hm(x.end_at) : ''}"></label>
+      <label>또는 분<input name="minutes" type="number" inputmode="numeric" min="1" value="${x.minutes}"></label></div>
+    <p class="meta">시작과 끝을 넣으면 시간은 자동 계산돼요. 비우면 "분" 값을 써요.</p>
+    <div class="row"><button class="btn primary" type="submit">저장</button><button class="btn" type="button" data-cancel="1">취소</button></div>
+  </form>`;
+}
+let renaming = null;
+$('studyList').addEventListener('submit', e => {
+  e.preventDefault();
+  if (e.target.classList.contains('rnform')) {   // 묶음 이름 한꺼번에 바꾸기
+    const to = e.target.elements.to.value.trim(); if (!to) return;
+    const [d, subj] = e.target.dataset.key.split('|');
+    store.data.study.filter(x => x.date === d && (x.subject || '공부') === subj).forEach(x => store.update('study', x.id, { subject: to }));
+    renaming = null; openGroup = d + '|' + to; renderStudy(); return toast('이름을 바꿨어요');
+  }
+  const f = e.target, id = f.dataset.id, v = n => f.elements[n].value.trim();
+  if (!v('subject')) return toast('공부 이름을 적어 주세요');
+  const patch = { subject: v('subject'), date: v('date') };
+  const r = timeRange(patch.date, v('start'), v('end'));
+  if (r) Object.assign(patch, { minutes: r.minutes, start_at: r.st.toISOString(), end_at: r.en.toISOString() });
+  else if (v('start') || v('end')) return toast('시작과 끝을 둘 다 넣거나 둘 다 비워 주세요');
+  else if (+v('minutes') > 0) Object.assign(patch, { minutes: +v('minutes'), start_at: null, end_at: null });
+  else return toast('시간을 넣어 주세요');
+  store.update('study', id, patch);
+  editId = ''; openGroup = patch.date + '|' + patch.subject;   // 고친 기록이 있는 묶음을 열어 둬요
+  renderStudy(); toast('고쳤어요');
+});
 $('studyList').addEventListener('click', e => {
+  if (e.target.closest('[data-cancel]')) { editId = ''; renaming = null; return renderStudy(); }
+  const ed = e.target.closest('.sess .edit');
+  if (ed) { editId = ed.closest('.sess').dataset.id; return renderStudy(); }
+  const rn = e.target.closest('[data-rename]');
+  if (rn) { const [d, subj] = rn.closest('.grp').dataset.key.split('|'); renaming = { d, subj }; return renderStudy(); }
   const del = e.target.closest('.sess .del');
   if (del) { store.remove('study', del.closest('.sess').dataset.id); return renderStudy(); }
   const tl = e.target.closest('[data-tl]');
@@ -696,8 +735,11 @@ function renderStudy() {
         <span class="meta">${pretty(g.date)} · ${g.items.length}번</span></span>
         <span class="tot">${mins(total)}</span><span class="chev">›</span></button>
       ${open ? `<div class="detail">${timeline(g.date, g.items)}
-        ${sess.map(x => `<div class="sess" data-id="${esc(x.id)}"><span class="main">${x.start_at ? `${hm(x.start_at)} – ${hm(x.end_at)}` : '<span class="meta">시각 기록 없음</span>'}</span>
-          <span>${mins(x.minutes)}</span><button class="del" type="button" aria-label="이 기록 지우기">×</button></div>`).join('')}</div>` : ''}
+        ${sess.map(x => x.id === editId ? editForm(x) : `<div class="sess" data-id="${esc(x.id)}"><span class="main">${x.start_at ? `${hm(x.start_at)} – ${hm(x.end_at)}` : '<span class="meta">시각 기록 없음</span>'}</span>
+          <span>${mins(x.minutes)}</span><button class="edit" type="button" aria-label="이 기록 고치기">수정</button><button class="del" type="button" aria-label="이 기록 지우기">×</button></div>`).join('')}
+        ${renaming && renaming.d + '|' + renaming.subj === g.key
+          ? `<form class="row rnform" data-key="${esc(g.key)}"><input name="to" value="${esc(g.subject)}" list="subjects" required><button class="btn primary" type="submit">바꾸기</button><button class="btn" type="button" data-cancel="1">취소</button></form>`
+          : `<button class="link" type="button" data-rename="1">이 날 "${esc(g.subject)}" 이름 한꺼번에 바꾸기</button>`}</div>` : ''}
     </li>`;
   }).join('') : '<li class="empty">타이머를 켜거나 직접 입력해 보세요</li>';
   syncTimerUI();

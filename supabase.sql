@@ -79,3 +79,7 @@ create table if not exists push_subs (
 alter table push_subs enable row level security;
 create policy "own subs" on push_subs for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
 grant select, insert, update, delete on push_subs to authenticated;
+
+-- 6) 공부 시작·끝 시각 (2026-12-12 추가)
+alter table study add column if not exists start_at timestamptz;
+alter table study add column if not exists end_at   timestamptz;

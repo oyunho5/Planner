@@ -157,3 +157,22 @@ select{min-height:44px;font:inherit;font-size:16px;padding:0 12px;border:1px sol
 #evForm .meta{margin:0 0 10px;font-size:13px}
 #evAt{margin-bottom:8px}
 #evAt[hidden]{display:none}
+
+/* 공부: 같은 날·같은 과목 묶음과 24시간 타임라인 */
+.tlabel{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--soft);flex:1 1 100%}
+.tlabel input{flex:1}
+.grp{flex-direction:column;align-items:stretch!important}
+.grp-head{display:flex;align-items:center;gap:10px;background:none;border:0;padding:0;text-align:left;width:100%;cursor:pointer;min-height:44px}
+.grp-head .main{flex:1}
+.grp-head .tot{font-weight:700;white-space:nowrap}
+.grp-head .chev{color:var(--soft);transition:transform .15s}
+.grp.open .chev{transform:rotate(90deg)}
+.detail{padding:6px 0 4px}
+.tl{position:relative;height:26px;border-radius:6px;background:var(--card);border:1px solid var(--line);overflow:hidden}
+.tl i{position:absolute;top:0;bottom:0;background:var(--acc);min-width:2px;border-radius:2px}
+.tl b{position:absolute;top:0;bottom:0;width:1px;background:var(--line)}
+.ticks{display:flex;justify-content:space-between;font-size:12px;color:var(--soft);margin:3px 0 8px;font-variant-numeric:tabular-nums}
+.sess{display:flex;align-items:center;gap:8px;font-size:15px;padding:2px 0;font-variant-numeric:tabular-nums}
+.sess .main{flex:1}
+.sess .del{width:36px;height:36px}
+@media(prefers-reduced-motion:reduce){.grp-head .chev{transition:none}}

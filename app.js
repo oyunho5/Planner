@@ -13,7 +13,7 @@
 // 로그인한 상태면 뒤이어 Supabase(인터넷 서버)에도 저장합니다.
 const KEY = 'planner.v1';
 const KINDS = ['todos', 'workouts', 'study', 'events'];   // Supabase의 표 이름과 같아요
-const APP_VERSION = '2026.12.12-5';   // 고칠 때마다 올려요. 설정 화면에 보여요
+const APP_VERSION = '2026.12.12-6';   // 고칠 때마다 올려요. 설정 화면에 보여요
 const empty = () => ({ todos: [], workouts: [], study: [], events: [], timer: null });
 
 // config.js에 주소와 키가 있으면 Supabase에 연결, 없으면 null (이 기기에만 저장)
@@ -436,17 +436,43 @@ $('timerBtn').addEventListener('click', () => {
   } else {
     const minutes = Math.round((Date.now() - t.start) / 60000);
     store.data.timer = null;
-    if (minutes >= 1) { store.add('study', { minutes, subject: t.subject || $('studySubject').value.trim(), date: ymd(new Date(t.start)) }); toast(`${mins(minutes)} 기록했어요`); }
+    // 시작·끝 시각도 함께 저장해서, 나중에 하루 중 언제 공부했는지 볼 수 있어요
+    if (minutes >= 1) { store.add('study', { minutes, subject: t.subject || $('studySubject').value.trim(), date: ymd(new Date(t.start)), start_at: new Date(t.start).toISOString(), end_at: new Date().toISOString() }); toast(`${mins(minutes)} 기록했어요`); }
     else { store.save(); toast('1분 미만은 기록하지 않아요'); }
   }
   syncTimerUI(); renderStudy();
 });
 $('studyForm').addEventListener('submit', e => {
   e.preventDefault();
-  store.add('study', { minutes: +$('manualMin').value, subject: $('studySubject').value.trim(), date: $('studyDate').value || today() });
-  $('manualMin').value = ''; renderStudy(); toast('추가했어요');
+  const minutes = +$('manualMin').value, date = $('studyDate').value || today();
+  let start_at = null, end_at = null;
+  if ($('studyStart').value) {   // 시작 시각을 넣었으면 끝 시각 = 시작 + 공부한 분
+    const [hh, mm] = $('studyStart').value.split(':').map(Number);
+    const st = parse(date); st.setHours(hh, mm, 0, 0);
+    start_at = st.toISOString(); end_at = new Date(st.getTime() + minutes * 60000).toISOString();
+  }
+  store.add('study', { minutes, subject: $('studySubject').value.trim(), date, start_at, end_at });
+  $('manualMin').value = ''; $('studyStart').value = ''; renderStudy(); toast('추가했어요');
 });
-$('studyList').addEventListener('click', e => { const li = e.target.closest('li[data-id]'); if (li && e.target.closest('.del')) { store.remove('study', li.dataset.id); renderStudy(); } });
+// 목록: 머리줄을 누르면 펼치기/접기, 안쪽 × 는 그 한 번의 기록만 지우기
+let openGroup = '';
+$('studyList').addEventListener('click', e => {
+  const del = e.target.closest('.sess .del');
+  if (del) { store.remove('study', del.closest('.sess').dataset.id); return renderStudy(); }
+  const head = e.target.closest('.grp-head');
+  if (head) { const k = head.closest('.grp').dataset.key; openGroup = openGroup === k ? '' : k; renderStudy(); }
+});
+const hm = iso => { const d = new Date(iso); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
+// 24시간 막대: 0시~24시 중 공부한 구간을 칠해요 (자정을 넘기면 그날 안쪽만)
+function timeline(date, items) {
+  const day0 = parse(date).getTime();
+  const blocks = items.filter(x => x.start_at && x.end_at).map(x => {
+    const a = Math.max(0, (new Date(x.start_at) - day0) / 60000), b = Math.min(1440, (new Date(x.end_at) - day0) / 60000);
+    return b > a ? `<i style="left:${a / 14.4}%;width:${(b - a) / 14.4}%" title="${hm(x.start_at)}–${hm(x.end_at)}"></i>` : '';
+  }).join('');
+  return `<div class="tl" role="img" aria-label="하루 중 공부한 시간">${[25, 50, 75].map(p => `<b style="left:${p}%"></b>`).join('')}${blocks}</div>
+    <div class="ticks"><span>0시</span><span>6시</span><span>12시</span><span>18시</span><span>24시</span></div>`;
+}
 function renderStudy() {
   const S = store.data.study, t = today();
   const sum = f => S.filter(f).reduce((a, x) => a + x.minutes, 0);
@@ -455,10 +481,28 @@ function renderStudy() {
   $('studyStats').innerHTML = [['오늘', sum(x => x.date === t)], ['이번 주', sum(x => x.date >= weekStart)], ['이번 달', sum(x => x.date >= monthStart)]]
     .map(([k, v]) => `<div><b>${mins(v)}</b><span>${k}</span></div>`).join('');
   $('subjects').innerHTML = [...new Set(S.map(x => x.subject).filter(Boolean))].map(n => `<option value="${esc(n)}">`).join('');
-  $('studyList').innerHTML = S.length ? S.slice(0, 50).map(x => `
-    <li data-id="${esc(x.id)}"><span class="main">${esc(x.subject || '공부')}
-      <span class="meta">${pretty(x.date)} · ${mins(x.minutes)}</span></span>
-      <button class="del" aria-label="삭제">×</button></li>`).join('') : '<li class="empty">타이머를 켜거나 직접 입력해 보세요</li>';
+  // 같은 날 + 같은 과목끼리 묶기
+  const groups = [];
+  for (const x of S) {
+    const key = x.date + '|' + (x.subject || '공부');
+    let g = groups.find(g => g.key === key);
+    if (!g) groups.push(g = { key, date: x.date, subject: x.subject || '공부', items: [] });
+    g.items.push(x);
+  }
+  groups.sort((a, b) => b.date.localeCompare(a.date));
+  $('studyList').innerHTML = groups.length ? groups.slice(0, 40).map(g => {
+    const total = g.items.reduce((a, x) => a + x.minutes, 0);
+    const open = g.key === openGroup;
+    const sess = [...g.items].sort((a, b) => (a.start_at || 'z') < (b.start_at || 'z') ? -1 : 1);   // 시각 순, 시각 없는 건 맨 뒤
+    return `<li class="grp ${open ? 'open' : ''}" data-key="${esc(g.key)}">
+      <button class="grp-head" type="button" aria-expanded="${open}"><span class="main">${esc(g.subject)}
+        <span class="meta">${pretty(g.date)} · ${g.items.length}번</span></span>
+        <span class="tot">${mins(total)}</span><span class="chev">›</span></button>
+      ${open ? `<div class="detail">${timeline(g.date, g.items)}
+        ${sess.map(x => `<div class="sess" data-id="${esc(x.id)}"><span class="main">${x.start_at ? `${hm(x.start_at)} – ${hm(x.end_at)}` : '<span class="meta">시각 기록 없음</span>'}</span>
+          <span>${mins(x.minutes)}</span><button class="del" type="button" aria-label="이 기록 지우기">×</button></div>`).join('')}</div>` : ''}
+    </li>`;
+  }).join('') : '<li class="empty">타이머를 켜거나 직접 입력해 보세요</li>';
   syncTimerUI();
 }
 

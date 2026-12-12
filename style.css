@@ -121,3 +121,33 @@ main[hidden],.tabs[hidden]{display:none}
 .note{margin-top:12px}
 #settingsView .btn{margin-top:10px}
 .row[hidden]{display:none}
+
+/* 아이콘 */
+.ic{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;display:block}
+.tabs button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-size:12px;min-height:58px}
+.gear{width:44px;height:44px;padding:0;display:grid;place-items:center;border:0;top:calc(10px + env(safe-area-inset-top))}
+/* 운동: 부위(큰 칸) / 종목(작은 알약) 구분 */
+.step{font-size:13px;color:var(--soft);font-weight:600;margin:4px 0 8px}
+.seg{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;padding-bottom:2px}
+.seg button{flex:1 0 auto;min-height:48px;padding:0 16px;border-radius:12px;border:1px solid var(--line);background:var(--card);font-weight:700;font-size:16px;cursor:pointer}
+.seg button.on{background:var(--acc);color:var(--on-acc);border-color:var(--acc)}
+.seg .small{flex:0 0 auto;font-weight:400;font-size:14px;background:none}
+.seg .add-chip{border-style:dashed}
+.seg .x::after{content:" ×";color:var(--soft)}
+.exbox{border-top:1px solid var(--line);border-left:3px solid var(--acc);margin:14px 0;padding:10px 0 2px 12px}
+/* 일정 */
+.bar{display:inline-block;width:12px;height:4px;border-radius:2px;background:var(--soft)}
+.legend .bar{margin-left:0}
+.evbars{display:flex;flex-direction:column;gap:2px;width:70%;height:12px;justify-content:flex-end}
+.evbars i{display:block;height:3px;border-radius:2px}
+.ev{display:flex;align-items:center;gap:8px;margin:6px 0}
+.ev i{width:4px;align-self:stretch;border-radius:2px;flex:none}
+.ev .main{flex:1}
+.ev .del{width:36px;height:36px}
+.cats{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
+.cats button{display:flex;align-items:center;gap:6px;min-height:36px;padding:0 12px;border-radius:999px;border:1px solid var(--line);background:none;font-size:14px;cursor:pointer}
+.cats button i{width:12px;height:12px;border-radius:50%}
+.cats button.on{border-color:var(--ink);border-width:2px;font-weight:700}
+.catrow{display:flex;gap:8px;align-items:center;margin-bottom:8px}
+.catrow input[type=color]{width:44px;flex:none;padding:2px}
+.catrow .del{flex:none}

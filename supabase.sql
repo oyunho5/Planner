@@ -47,3 +47,18 @@ create policy "own study"    on study    for all using (auth.uid() = user_id) wi
 
 -- 3) 로그인한 사용자가 표를 읽고 쓸 수 있게 허락 (프로젝트 설정에 따라 자동으로 안 될 수 있어서 직접 적어요)
 grant select, insert, update, delete on todos, workouts, study to authenticated;
+
+-- 4) 캘린더 일정 표 (2026-12-12 추가). 이미 1~3을 실행했다면 이 부분만 실행해도 돼요.
+create table if not exists events (
+  id         text primary key,
+  user_id    uuid not null default auth.uid() references auth.users on delete cascade,
+  title      text not null,
+  date       date not null,
+  time       text,
+  cat        text,
+  color      text,
+  created_at timestamptz not null default now()
+);
+alter table events enable row level security;
+create policy "own events" on events for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
+grant select, insert, update, delete on events to authenticated;

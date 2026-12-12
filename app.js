@@ -12,8 +12,9 @@
 // 데이터는 항상 이 기기(localStorage)에 먼저 저장해서 화면이 바로 바뀌고,
 // 로그인한 상태면 뒤이어 Supabase(인터넷 서버)에도 저장합니다.
 const KEY = 'planner.v1';
-const KINDS = ['todos', 'workouts', 'study'];   // Supabase의 표 이름과 같아요
-const empty = () => ({ todos: [], workouts: [], study: [], timer: null });
+const KINDS = ['todos', 'workouts', 'study', 'events'];   // Supabase의 표 이름과 같아요
+const APP_VERSION = '2026.12.12-3';   // 고칠 때마다 올려요. 설정 화면에 보여요
+const empty = () => ({ todos: [], workouts: [], study: [], events: [], timer: null });
 
 // config.js에 주소와 키가 있으면 Supabase에 연결, 없으면 null (이 기기에만 저장)
 const cfg = window.PLANNER_CONFIG || {};
@@ -56,17 +57,20 @@ const store = {
   async pull() {
     if (!db || !user) return;
     const res = await Promise.all(KINDS.map(k => db.from(k).select('*').order('created_at', { ascending: false })));
-    const bad = res.find(r => r.error);
-    if (bad) { console.error(bad.error); toast('서버에서 불러오지 못했어요'); return; }
-    const cloudEmpty = res.every(r => r.data.length === 0);
-    const localHas = KINDS.some(k => this.data[k].length);
+    // 표마다 따로 확인해요. 한 표가 없어도(예: events 표를 아직 안 만듦) 나머지는 받아와요.
+    const ok = KINDS.filter((k, i) => !res[i].error);
+    KINDS.forEach((k, i) => { if (res[i].error) console.error(k, res[i].error); });
+    if (!ok.includes('events') && ok.length) toast('일정 표가 아직 없어요. supabase.sql의 4번을 실행해 주세요');
+    if (!ok.length) { toast('서버에서 불러오지 못했어요'); return; }
+    const cloudEmpty = ok.every(k => res[KINDS.indexOf(k)].data.length === 0);
+    const localHas = ok.some(k => this.data[k].length);
     if (cloudEmpty && localHas) {
       // 처음 로그인: 이 기기에 있던 기록을 서버로 올립니다
-      await Promise.all(KINDS.filter(k => this.data[k].length).map(k => this.cloud(db.from(k).upsert(this.data[k]))));
+      await Promise.all(ok.filter(k => this.data[k].length).map(k => this.cloud(db.from(k).upsert(this.data[k]))));
       toast('이 기기의 기록을 계정에 올렸어요');
       return;
     }
-    KINDS.forEach((k, i) => this.data[k] = res[i].data.map(({ user_id, created_at, ...row }) => row));
+    ok.forEach(k => this.data[k] = res[KINDS.indexOf(k)].data.map(({ user_id, created_at, ...row }) => row));
     this.save();
   }
 };
@@ -92,7 +96,11 @@ const defaultParts = () => [
   { name: '어깨', ex: ['후면 플라이', '밀리터리 프레스', '오버헤드 프레스'] },
   { name: '등', ex: ['렛풀다운', '풀업', '바벨 로우'] }
 ];
-let settings = { theme: 'system', accent: '', head: '', parts: defaultParts() };
+const defaultCats = () => [
+  { name: '중요', color: '#e5484d' }, { name: '약속', color: '#3b82f6' },
+  { name: '개인', color: '#2f9e66' }, { name: '기타', color: '#8a8a8a' }
+];
+let settings = { theme: 'system', accent: '', head: '', parts: defaultParts(), cats: defaultCats() };
 try { settings = { ...settings, ...JSON.parse(localStorage.getItem(SKEY)) }; } catch (e) {}
 function saveSettings() { try { localStorage.setItem(SKEY, JSON.stringify(settings)); } catch (e) {} }
 
@@ -116,6 +124,11 @@ function renderSettings() {
     + `<label>직접<input type="color" data-k="${key}" value="${settings[key] || '#000000'}" aria-label="${label} 직접 고르기"></label>`;
   $('accSw').innerHTML = sw('accent', '포인트 색');
   $('headSw').innerHTML = sw('head', '머리띠 색');
+  $('catEdit').innerHTML = settings.cats.map((c, i) => `<div class="catrow" data-i="${i}">
+      <input type="color" value="${esc(c.color)}" data-cat="color" aria-label="분류 색">
+      <input value="${esc(c.name)}" data-cat="name" aria-label="분류 이름">
+      <button class="del" type="button" data-catdel="${i}" aria-label="분류 지우기">×</button></div>`).join('');
+  $('appVer').textContent = APP_VERSION;
 }
 $('settingsBtn').addEventListener('click', () => { renderSettings(); $('settingsView').hidden = false; });
 $('settingsClose').addEventListener('click', () => $('settingsView').hidden = true);
@@ -125,8 +138,30 @@ $('settingsView').addEventListener('click', e => {
   const c = e.target.closest('button[data-c]'); if (c) settings[c.dataset.k] = c.dataset.c;
   if (e.target.id === 'resetColors') { settings.accent = ''; settings.head = ''; }
   if (t || c || e.target.id === 'resetColors') { saveSettings(); applyTheme(); renderSettings(); }
+  const cd = e.target.closest('[data-catdel]');
+  if (cd) {
+    if (settings.cats.length === 1) return toast('분류는 하나 이상 있어야 해요');
+    settings.cats.splice(+cd.dataset.catdel, 1); saveSettings(); renderSettings();
+  }
+  if (e.target.id === 'catAdd') { settings.cats.push({ name: '새 분류', color: '#7c5cff' }); saveSettings(); renderSettings(); }
+  if (e.target.id === 'refreshBtn') refreshApp();
 });
+// 설정을 닫을 때 캘린더의 분류 버튼도 새로 그리기
+$('settingsClose').addEventListener('click', () => { if (currentView === 'cal') renderCal(); });
+
+// 최신 버전 받기: 폰에 저장해 둔 옛 파일을 지우고 다시 불러와요 (기록은 그대로예요)
+async function refreshApp() {
+  toast('최신 버전을 받는 중...');
+  try {
+    const regs = await navigator.serviceWorker?.getRegistrations() || [];
+    await Promise.all(regs.map(r => r.update().catch(() => {})));
+    const keys = await caches.keys(); await Promise.all(keys.map(k => caches.delete(k)));
+  } catch (e) {}
+  location.reload();
+}
 $('settingsView').addEventListener('input', e => {
+  const row = e.target.closest('.catrow');
+  if (row) { settings.cats[+row.dataset.i][e.target.dataset.cat] = e.target.value; saveSettings(); return; }
   if (e.target.type !== 'color') return;
   settings[e.target.dataset.k] = e.target.value; saveSettings(); applyTheme();
   document.querySelectorAll(`button[data-k="${e.target.dataset.k}"]`).forEach(b => b.classList.remove('on'));
@@ -197,7 +232,8 @@ function renderCal() {
     const d = new Date(start); d.setDate(start.getDate() + i);
     const s = ymd(d);
     const cls = [d.getMonth() !== m && 'out', s === today() && 'is-today', s === selDay && 'sel'].filter(Boolean).join(' ');
-    html += `<button class="${cls}" data-d="${s}"><span>${d.getDate()}</span><span class="dots">${has('todos', s) ? '<i class="dot t"></i>' : ''}${has('workouts', s) ? '<i class="dot w"></i>' : ''}${has('study', s) ? '<i class="dot s"></i>' : ''}</span></button>`;
+    const evs = store.data.events.filter(x => x.date === s).slice(0, 3);
+    html += `<button class="${cls}" data-d="${s}"><span class="evbars">${evs.map(x => `<i style="background:${safeColor(x.color)}"></i>`).join('')}</span><span>${d.getDate()}</span><span class="dots">${has('todos', s) ? '<i class="dot t"></i>' : ''}${has('workouts', s) ? '<i class="dot w"></i>' : ''}${has('study', s) ? '<i class="dot s"></i>' : ''}</span></button>`;
   }
   $('calGrid').innerHTML = html;
   renderDay();
@@ -208,12 +244,33 @@ function renderDay() {
   const gym = D.workouts.filter(x => x.date === d);
   const st = D.study.filter(x => x.date === d);
   const total = st.reduce((a, x) => a + x.minutes, 0);
+  const evs = D.events.filter(x => x.date === d).sort((a, b) => (a.time || '99').localeCompare(b.time || '99'));
+  $('evDay').textContent = pretty(d);
+  if (!settings.cats.some(c => c.name === evCat)) evCat = settings.cats[0].name;
+  $('evCats').innerHTML = settings.cats.map(c => `<button type="button" data-cat="${esc(c.name)}" class="${c.name === evCat ? 'on' : ''}"><i style="background:${safeColor(c.color)}"></i>${esc(c.name)}</button>`).join('');
   $('dayDetail').innerHTML = `<h3>${pretty(d)}</h3>
+    ${evs.map(x => `<div class="ev" data-id="${esc(x.id)}"><i style="background:${safeColor(x.color)}"></i>
+      <span class="main">${x.time ? `<b>${esc(x.time)}</b> ` : ''}${esc(x.title)} <span class="meta">· ${esc(x.cat || '')}</span></span>
+      <button class="del" type="button" aria-label="일정 지우기">×</button></div>`).join('')}
     ${todos.map(x => `<p>${x.done ? '✓' : '○'} ${esc(x.text)}</p>`).join('')}
     ${gym.map(x => `<p><i class="dot w"></i> ${esc(x.name)} ${x.sets}세트 × ${x.reps}회${x.kg ? ` · ${x.kg}kg` : ''}</p>`).join('')}
     ${total ? `<p><i class="dot s"></i> 공부 ${mins(total)}</p>` : ''}
-    ${!todos.length && !gym.length && !total ? '<p class="meta">기록이 없어요</p>' : ''}`;
+    ${!evs.length && !todos.length && !gym.length && !total ? '<p class="meta">기록이 없어요</p>' : ''}`;
 }
+// 색 값이 '#' + 16진수 6자리일 때만 써요 (이상한 값이 화면을 망가뜨리지 않게)
+const safeColor = c => /^#[0-9a-f]{6}$/i.test(c) ? c : '#8a8a8a';
+let evCat = '';
+$('evCats').addEventListener('click', e => { const b = e.target.closest('[data-cat]'); if (b) { evCat = b.dataset.cat; renderDay(); } });
+$('evForm').addEventListener('submit', e => {
+  e.preventDefault();
+  const cat = settings.cats.find(c => c.name === evCat) || settings.cats[0];
+  store.add('events', { title: $('evTitle').value.trim(), time: $('evTime').value || null, date: selDay, cat: cat.name, color: cat.color });
+  $('evTitle').value = ''; $('evTime').value = '';
+  renderCal(); toast('일정을 추가했어요');
+});
+$('dayDetail').addEventListener('click', e => {
+  const ev = e.target.closest('.ev'); if (ev && e.target.closest('.del')) { store.remove('events', ev.dataset.id); renderCal(); }
+});
 $('calGrid').addEventListener('click', e => { const b = e.target.closest('button[data-d]'); if (b) { selDay = b.dataset.d; renderCal(); } });
 $('prevMonth').addEventListener('click', () => { calMonth.setMonth(calMonth.getMonth() - 1); renderCal(); });
 $('nextMonth').addEventListener('click', () => { calMonth.setMonth(calMonth.getMonth() + 1); renderCal(); });
@@ -233,8 +290,9 @@ function renderGym() {
   const part = parts[gymPart];
   $('partChips').innerHTML = parts.map((p, i) =>
     `<button type="button" data-part="${i}" class="${i === gymPart ? 'on' : ''} ${gymEdit ? 'x' : ''}">${esc(p.name)}</button>`).join('')
-    + `<button type="button" class="add-chip" data-add="part">+ 부위</button>`
-    + `<button type="button" class="${gymEdit ? 'on' : ''}" data-edit="1">${gymEdit ? '편집 끝' : '편집'}</button>`;
+    + `<button type="button" class="small add-chip" data-add="part">+ 부위</button>`
+    + `<button type="button" class="small ${gymEdit ? 'on' : ''}" data-edit="1">${gymEdit ? '편집 끝' : '편집'}</button>`;
+  $('exStep').textContent = part ? `2. ${part.name} 종목 고르기` : '2. 종목 고르기';
   $('exChips').innerHTML = part ? part.ex.map(n =>
     `<button type="button" data-ex="${esc(n)}" class="${n === gymEx ? 'on' : ''} ${gymEdit ? 'x' : ''}">${esc(n)}</button>`).join('')
     + `<button type="button" class="add-chip" data-add="ex">+ 종목</button>` : '';
@@ -407,7 +465,16 @@ function koError(m) {
 }
 
 // 오프라인에서도 열리게 하는 서비스 워커 (실제 주소에 올렸을 때만 동작)
+// 새 버전이 올라오면 자동으로 받아서 한 번 새로고침해요.
 if ('serviceWorker' in navigator && location.protocol === 'https:') {
-  navigator.serviceWorker.register('sw.js').catch(() => {});
+  const hadController = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.register('sw.js').then(reg => {
+    // 앱으로 돌아올 때마다 새 버전이 있는지 확인
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reg.update().catch(() => {}); });
+  }).catch(() => {});
+  let reloaded = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (hadController && !reloaded) { reloaded = true; location.reload(); }
+  });
 }
 }

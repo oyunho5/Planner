@@ -13,7 +13,7 @@
 // 로그인한 상태면 뒤이어 Supabase(인터넷 서버)에도 저장합니다.
 const KEY = 'planner.v1';
 const KINDS = ['todos', 'workouts', 'study', 'events'];   // Supabase의 표 이름과 같아요
-const APP_VERSION = '2026.12.12-27';   // 고칠 때마다 올려요. 설정 화면에 보여요
+const APP_VERSION = '2026.12.12-28';   // 고칠 때마다 올려요. 설정 화면에 보여요
 const empty = () => ({ todos: [], workouts: [], study: [], events: [], timer: null });
 
 // config.js에 주소와 키가 있으면 Supabase에 연결, 없으면 null (이 기기에만 저장)
@@ -125,12 +125,27 @@ async function pushSettings() {
   const { error } = await db.from('user_settings').upsert({ user_id: user.id, data: { parts: settings.parts, cats: settings.cats, savedAt: settings.savedAt } });
   if (error) console.error('settings push', error);
 }
-// 서버와 비교해서 더 최근에 고친 쪽으로 맞춰요
+function mergeShared(remote) {
+  for (const rp of remote.parts || []) {
+    const lp = settings.parts.find(p => p.name === rp.name);
+    if (!lp) { settings.parts.push({ name: rp.name, ex: [...rp.ex] }); continue; }
+    for (const n of rp.ex) if (!settings.parts.some(p => p.ex.includes(n))) lp.ex.push(n);
+  }
+  for (const rc of remote.cats || []) if (!settings.cats.some(c => c.name === rc.name)) settings.cats.push(rc);
+}
+// 처음 맞춘 뒤에는: 서버와 비교해서 더 최근에 고친 쪽으로 맞춰요
 async function syncSettings() {
   if (!db || !user) return;
   const { data, error } = await db.from('user_settings').select('data').maybeSingle();
   if (error) { console.error('settings pull', error); return; }
   const remote = data?.data;
+  // 이 기기가 처음 맞추는 거면: 서버 것과 이 기기 것을 합쳐요 (어느 쪽 종목도 사라지지 않게)
+  if (!settings.synced) {
+    if (remote) mergeShared(remote);
+    settings.synced = true; settings.savedAt = Date.now(); lastShared = sharedJSON();
+    try { localStorage.setItem(SKEY, JSON.stringify(settings)); } catch (e) {}
+    return pushSettings();
+  }
   if (!remote || (settings.savedAt || 0) > (remote.savedAt || 0)) return pushSettings();
   if ((remote.savedAt || 0) > (settings.savedAt || 0) || sharedJSON() !== JSON.stringify({ parts: remote.parts, cats: remote.cats })) {
     if (Array.isArray(remote.parts) && remote.parts.length) settings.parts = remote.parts;

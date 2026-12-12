@@ -80,8 +80,10 @@
             <option value="30">30분 전</option>
             <option value="60">1시간 전</option>
             <option value="1440">하루 전</option>
+            <option value="custom">직접 정하기</option>
           </select>
         </label>
+        <input id="evAt" type="datetime-local" aria-label="알림 받을 날짜와 시각" hidden>
         <p class="meta">시간을 안 넣으면 그날 오전 9시 기준으로 알려요.</p>
         <button class="btn primary" type="submit">일정 추가</button>
       </form>

@@ -13,7 +13,7 @@
 // 로그인한 상태면 뒤이어 Supabase(인터넷 서버)에도 저장합니다.
 const KEY = 'planner.v1';
 const KINDS = ['todos', 'workouts', 'study', 'events'];   // Supabase의 표 이름과 같아요
-const APP_VERSION = '2026.12.12-4';   // 고칠 때마다 올려요. 설정 화면에 보여요
+const APP_VERSION = '2026.12.12-5';   // 고칠 때마다 올려요. 설정 화면에 보여요
 const empty = () => ({ todos: [], workouts: [], study: [], events: [], timer: null });
 
 // config.js에 주소와 키가 있으면 Supabase에 연결, 없으면 null (이 기기에만 저장)
@@ -288,7 +288,7 @@ function renderDay() {
   $('evCats').innerHTML = settings.cats.map(c => `<button type="button" data-cat="${esc(c.name)}" class="${c.name === evCat ? 'on' : ''}"><i style="background:${safeColor(c.color)}"></i>${esc(c.name)}</button>`).join('');
   $('dayDetail').innerHTML = `<h3>${pretty(d)}</h3>
     ${evs.map(x => `<div class="ev" data-id="${esc(x.id)}"><i style="background:${safeColor(x.color)}"></i>
-      <span class="main">${x.time ? `<b>${esc(x.time)}</b> ` : ''}${esc(x.title)} <span class="meta">· ${esc(x.cat || '')}${x.remind != null ? ` · 알림 ${x.remind === 0 ? '정시' : x.remind >= 1440 ? '하루 전' : x.remind >= 60 ? (x.remind / 60) + '시간 전' : x.remind + '분 전'}` : ''}</span></span>
+      <span class="main">${x.time ? `<b>${esc(x.time)}</b> ` : ''}${esc(x.title)} <span class="meta">· ${esc(x.cat || '')}${x.remind === -1 && x.notify_at ? ` · 알림 ${atLabel(x.notify_at)}` : x.remind != null ? ` · 알림 ${x.remind === 0 ? '정시' : x.remind >= 1440 ? '하루 전' : x.remind >= 60 ? (x.remind / 60) + '시간 전' : x.remind + '분 전'}` : ''}</span></span>
       <button class="del" type="button" aria-label="일정 지우기">×</button></div>`).join('')}
     ${todos.map(x => `<p>${x.done ? '✓' : '○'} ${esc(x.text)}</p>`).join('')}
     ${gym.map(x => `<p><i class="dot w"></i> ${esc(x.name)} ${x.sets}세트 × ${x.reps}회${x.kg ? ` · ${x.kg}kg` : ''}</p>`).join('')}
@@ -298,15 +298,27 @@ function renderDay() {
 // 색 값이 '#' + 16진수 6자리일 때만 써요 (이상한 값이 화면을 망가뜨리지 않게)
 const safeColor = c => /^#[0-9a-f]{6}$/i.test(c) ? c : '#8a8a8a';
 let evCat = '';
+// 직접 정한 알림 시각을 '12/13 08:30'처럼 보여주기
+const atLabel = iso => { const d = new Date(iso); return `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
+// "직접 정하기"를 고르면 날짜·시각 칸 보여주기 (처음 값: 일정 날짜와 시각)
+$('evRemind').addEventListener('change', () => {
+  const on = $('evRemind').value === 'custom';
+  $('evAt').hidden = !on;
+  if (on && !$('evAt').value) $('evAt').value = `${selDay}T${$('evTime').value || '09:00'}`;
+});
 $('evCats').addEventListener('click', e => { const b = e.target.closest('[data-cat]'); if (b) { evCat = b.dataset.cat; renderDay(); } });
 $('evForm').addEventListener('submit', e => {
   e.preventDefault();
   const cat = settings.cats.find(c => c.name === evCat) || settings.cats[0];
   const time = $('evTime').value || null;
-  const remind = $('evRemind').value === '' ? null : +$('evRemind').value;
+  const rv = $('evRemind').value;
+  let remind = rv === '' ? null : rv === 'custom' ? -1 : +rv;   // -1 = 직접 정한 시각
   // 알릴 시각 = 일정 시각(시간 없으면 오전 9시) - 미리 알릴 분
   let notify_at = null;
-  if (remind !== null) {
+  if (remind === -1) {
+    if (!$('evAt').value) return toast('알림 받을 날짜와 시각을 골라 주세요');
+    notify_at = new Date($('evAt').value).toISOString();   // 'YYYY-MM-DDTHH:MM'은 내 폰 시간 기준으로 읽혀요
+  } else if (remind !== null) {
     const [hh, mm] = (time || '09:00').split(':').map(Number);
     const at = parse(selDay); at.setHours(hh, mm - remind, 0, 0);
     notify_at = at.toISOString();   // 서버에는 세계 표준시로 저장 (시간대 헷갈림 방지)
@@ -314,7 +326,7 @@ $('evForm').addEventListener('submit', e => {
   // 이미 지난 시각이면 알림은 보내지 않아요
   const past = !notify_at || new Date(notify_at) < new Date();
   store.add('events', { title: $('evTitle').value.trim(), time, date: selDay, cat: cat.name, color: cat.color, remind, notify_at, notified: past });
-  $('evTitle').value = ''; $('evTime').value = '';
+  $('evTitle').value = ''; $('evTime').value = ''; $('evAt').value = '';
   renderCal(); toast('일정을 추가했어요');
 });
 $('dayDetail').addEventListener('click', e => {

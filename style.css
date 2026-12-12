@@ -155,3 +155,5 @@ main[hidden],.tabs[hidden]{display:none}
 .remind{display:flex;align-items:center;gap:10px;font-size:14px;color:var(--soft);margin-bottom:4px}
 select{min-height:44px;font:inherit;font-size:16px;padding:0 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink)}
 #evForm .meta{margin:0 0 10px;font-size:13px}
+#evAt{margin-bottom:8px}
+#evAt[hidden]{display:none}

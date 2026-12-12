@@ -13,7 +13,7 @@
 // 로그인한 상태면 뒤이어 Supabase(인터넷 서버)에도 저장합니다.
 const KEY = 'planner.v1';
 const KINDS = ['todos', 'workouts', 'study', 'events'];   // Supabase의 표 이름과 같아요
-const APP_VERSION = '2026.12.12-21';   // 고칠 때마다 올려요. 설정 화면에 보여요
+const APP_VERSION = '2026.12.12-22';   // 고칠 때마다 올려요. 설정 화면에 보여요
 const empty = () => ({ todos: [], workouts: [], study: [], events: [], timer: null });
 
 // config.js에 주소와 키가 있으면 Supabase에 연결, 없으면 null (이 기기에만 저장)
@@ -302,7 +302,15 @@ function showView(v) {
 
 // ---------- 3-1) 할 일 ----------
 let todoFilter = 'today';
+// 할 일 분류 고르기 ('' = 분류 없음)
+let todoCat = '';
+function renderTodoCats() {
+  $('todoCats').innerHTML = `<button type="button" data-tc="" class="${todoCat === '' ? 'on' : ''}">분류 없음</button>`
+    + settings.cats.map(c => `<button type="button" data-tc="${esc(c.name)}" class="${c.name === todoCat ? 'on' : ''}"><i style="background:${safeColor(c.color)}"></i>${esc(c.name)}</button>`).join('');
+}
+$('todoCats').addEventListener('click', e => { const b = e.target.closest('[data-tc]'); if (b) { todoCat = b.dataset.tc; renderTodoCats(); } });
 function renderTodo() {
+  renderTodoCats();
   const t = today();
   let items = store.data.todos;
   if (todoFilter === 'today') items = items.filter(x => !x.done && x.date <= t); // 오늘 + 밀린 일
@@ -313,7 +321,7 @@ function renderTodo() {
     <li class="${x.done ? 'done' : ''}" data-id="${esc(x.id)}">
       <button class="check" data-act="toggle" aria-label="완료 표시"></button>
       <span class="main"><span class="txt">${esc(x.text)}</span>
-        <span class="meta">${x.date < t && !x.done ? '밀림 · ' : ''}${pretty(x.date)}</span></span>
+        <span class="meta">${x.cat ? `<i class="cdot" style="background:${safeColor(x.color)}"></i>${esc(x.cat)} · ` : ''}${x.date < t && !x.done ? '밀림 · ' : ''}${pretty(x.date)}</span></span>
       <button class="del" data-act="del" aria-label="삭제">×</button>
     </li>`).join('') : `<li class="empty">${todoFilter === 'done' ? '아직 완료한 일이 없어요' : '할 일이 없어요. 위에서 추가해 보세요'}</li>`;
 }
@@ -321,7 +329,8 @@ $('todoForm').addEventListener('submit', e => {
   e.preventDefault();
   const text = $('todoText').value.trim();
   if (!text) return;
-  store.add('todos', { text, date: $('todoDate').value || today(), done: false });
+  const cat = settings.cats.find(c => c.name === todoCat);
+  store.add('todos', { text, date: $('todoDate').value || today(), done: false, cat: cat ? cat.name : null, color: cat ? cat.color : null });
   $('todoText').value = '';
   renderTodo(); toast('추가했어요');
 });
@@ -369,43 +378,38 @@ function renderDay() {
   $('evDay').textContent = pretty(d);
   if (!settings.cats.some(c => c.name === evCat)) evCat = settings.cats[0].name;
   $('evCats').innerHTML = settings.cats.map(c => `<button type="button" data-cat="${esc(c.name)}" class="${c.name === evCat ? 'on' : ''}"><i style="background:${safeColor(c.color)}"></i>${esc(c.name)}</button>`).join('');
+  // 일정과 할 일을 분류(색)별로 묶어요. 분류 순서는 설정의 순서, 분류 없는 할 일은 맨 아래 "분류 없음"
+  const gymDone = new Set(gym.map(x => partOf(x.name))), linked = new Set();
+  const catOf = x => x.cat || '';
+  const names = [...new Set([...settings.cats.map(c => c.name), ...evs.map(catOf), ...todos.map(catOf)])]
+    .filter(n => n && (evs.some(x => catOf(x) === n) || todos.some(x => catOf(x) === n)));
+  if (todos.some(x => !x.cat) || evs.some(x => !x.cat)) names.push('');
+  const colorOf = n => safeColor((settings.cats.find(c => c.name === n) || evs.concat(todos).find(x => x.cat === n) || {}).color);
+  const groupsHtml = names.map(n => `<div class="catgrp" style="--c:${n ? colorOf(n) : 'var(--line)'}">
+      <p class="cathead"><i></i>${n ? esc(n) : '분류 없음'}</p>
+      ${evs.filter(x => catOf(x) === n).map(evLine).join('')}
+      ${todos.filter(x => catOf(x) === n).map(x => todoLine(x, gym, gymDone, linked)).join('')}
+    </div>`).join('');
   $('dayDetail').innerHTML = `<h3>${pretty(d)}</h3>
-    ${evs.map(x => `<div class="ev" data-id="${esc(x.id)}"><i style="background:${safeColor(x.color)}"></i>
-      <span class="main">${x.time ? `<b>${esc(x.time)}</b> ` : ''}${esc(x.title)} <span class="meta">· ${esc(x.cat || '')}${x.remind === -1 && x.notify_at ? ` · 알림 ${atLabel(x.notify_at)}` : x.remind != null ? ` · 알림 ${x.remind === 0 ? '정시' : x.remind >= 1440 ? '하루 전' : x.remind >= 60 ? (x.remind / 60) + '시간 전' : x.remind + '분 전'}` : ''}</span></span>
-      <button class="del" type="button" aria-label="일정 지우기">×</button></div>`).join('')}
-    ${todoAndGym(todos, gym)}
+    ${groupsHtml}
+    ${gymParts(gym.filter(x => !linked.has(partOf(x.name))))}
     ${total ? studyDay(st, total) : ''}
     ${!evs.length && !todos.length && !gym.length && !total ? '<p class="meta">기록이 없어요</p>' : ''}`;
 }
+const evLine = x => `<div class="ev" data-id="${esc(x.id)}">
+      <span class="main">${x.time ? `<b>${esc(x.time)}</b> ` : ''}${esc(x.title)} <span class="meta">${x.remind === -1 && x.notify_at ? ` · 알림 ${atLabel(x.notify_at)}` : x.remind != null ? ` · 알림 ${x.remind === 0 ? '정시' : x.remind >= 1440 ? '하루 전' : x.remind >= 60 ? (x.remind / 60) + '시간 전' : x.remind + '분 전'}` : ''}</span></span>
+      <button class="del" type="button" aria-label="일정 지우기">×</button></div>`;
 // 캘린더의 운동: 부위 이름만 버튼으로 보여주고, 누르면 그 부위의 종목과 세트가 펼쳐져요
 let calOpenPart = '';
 // 할 일 이름에 그날 운동한 부위 이름이 들어 있으면(예: "어깨 운동") 그 할 일과 운동을 하나로 묶어요.
 // 할 일을 누르면 그 부위의 종목과 세트가 펼쳐지고, 아래 "운동" 줄에는 그 부위가 다시 나오지 않아요.
-function todoAndGym(todos, gym) {
-  const done = new Set(gym.map(x => partOf(x.name)));
-  const linked = new Set();
-  const lines = todos.map(x => {
-    const part = [...done].find(p => p !== '기타' && x.text.includes(p));
-    const mark = `${x.done ? '✓' : '○'} ${esc(x.text)}`;
-    if (!part) return `<p>${mark}</p>`;
-    linked.add(part);
-    return `<button type="button" class="todolink ${part === calOpenPart ? 'on' : ''}" data-gp="${esc(part)}">${mark}<span class="meta"> · 한 운동 보기</span><span class="chev">›</span></button>
-      ${part === calOpenPart ? gymRecs(gym, part) : ''}`;
-  }).join('');
-  return lines + gymParts(gym.filter(x => !linked.has(partOf(x.name))));
-}
-// 캘린더의 공부: 총 시간 줄을 누르면 과목별 시간이 펼쳐져요 (많이 한 과목부터)
-let calStudyOpen = false;
-function studyDay(st, total) {
-  const subj = {};
-  for (const x of st) (subj[x.subject || '공부'] ??= []).push(x);
-  const rows = Object.entries(subj).map(([n, xs]) => [n, xs.reduce((a, x) => a + x.minutes, 0), xs]).sort((a, b) => b[1] - a[1]);
-  return `<button type="button" class="todolink ${calStudyOpen ? 'on' : ''}" data-study="1"><i class="dot s"></i>&nbsp;공부 ${mins(total)}<span class="meta"> · 과목 ${rows.length}개</span><span class="chev">›</span></button>
-    ${calStudyOpen ? `<div class="gymday">${rows.map(([n, m, xs]) => {
-      const times = xs.filter(x => x.start_at).sort((a, b) => a.start_at < b.start_at ? -1 : 1).map(x => `${hm(x.start_at)}–${hm(x.end_at)}`);
-      return `<div class="subjrow"><span class="main">${esc(n)}${times.length ? `<span class="meta">${times.join(', ')}</span>` : ''}</span><b>${mins(m)}</b>
-        <span class="bar"><i style="width:${Math.round(m / total * 100)}%"></i></span></div>`;
-    }).join('')}</div>` : ''}`;
+function todoLine(x, gym, gymDone, linked) {
+  const part = [...gymDone].find(p => p !== '기타' && x.text.includes(p));
+  const mark = `<span class="tmark">${x.done ? '✓' : '○'}</span> ${esc(x.text)}`;
+  if (!part) return `<p class="tline">${mark}</p>`;
+  linked.add(part);
+  return `<button type="button" class="todolink ${part === calOpenPart ? 'on' : ''}" data-gp="${esc(part)}">${mark}<span class="meta"> · 한 운동 보기</span><span class="chev">›</span></button>
+    ${part === calOpenPart ? gymRecs(gym, part) : ''}`;
 }
 const gymRecs = (gym, part) => gym.filter(x => partOf(x.name) === part).map(x =>
   `<div class="gymday"><p>${recTitle(x)}${x.detail?.length ? '' : ' · ' + setsText(x)}</p>${setsLines(x)}</div>`).join('');

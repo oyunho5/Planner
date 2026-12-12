@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>나의 플래너</title>
+<meta name="claude:search" content="모바일용 개인 플래너 웹앱입니다. 할 일 목록, 월간 캘린더, 운동 기록(종목, 세트, 횟수, 무게), 공부 시간 타이머와 기록을 하단 탭으로 오가며 씁니다. 검은 머리띠와 흰 바탕의 흑백 앱 화면입니다.">
+<!-- 아이폰 홈 화면에 추가했을 때 앱처럼 보이게 하는 설정 -->
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="플래너">
+<meta name="theme-color" content="#000000">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;600;700&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <!-- 위쪽 머리띠: 오늘 날짜와 현재 탭 이름 -->
+  <header class="top">
+    <p class="today" id="today"></p>
+    <h1 id="viewTitle">할 일</h1>
+    <button class="logout" id="logoutBtn" type="button" hidden>로그아웃</button>
+  </header>
+
+  <!-- 로그인 화면. Supabase가 설정되어 있고 로그인 안 했을 때만 보입니다 -->
+  <section class="login" id="loginView" hidden>
+    <form class="card" id="loginForm">
+      <h2>로그인</h2>
+      <p class="meta">같은 계정으로 로그인하면 어느 기기에서나 같은 기록이 보여요.</p>
+      <input id="loginEmail" type="email" placeholder="이메일" autocomplete="email" required>
+      <input id="loginPw" type="password" placeholder="비밀번호 (6자 이상)" autocomplete="current-password" minlength="6" required>
+      <button class="btn primary big" type="submit" data-mode="in">로그인</button>
+      <button class="btn big" type="submit" data-mode="up">처음이에요 (회원가입)</button>
+      <p class="err" id="loginMsg" role="alert"></p>
+    </form>
+  </section>
+
+  <!-- 화면 4개. 한 번에 하나만 보입니다 (app.js의 showView) -->
+  <main id="appMain">
+    <!-- 1) 할 일 -->
+    <section class="view" id="view-todo">
+      <form class="row add" id="todoForm">
+        <input id="todoText" placeholder="할 일을 입력하세요" autocomplete="off" required>
+        <input id="todoDate" type="date" aria-label="날짜">
+        <button class="btn primary" type="submit">추가</button>
+      </form>
+      <div class="chips" id="todoFilter">
+        <button type="button" data-f="today" class="on">오늘</button>
+        <button type="button" data-f="all">전체</button>
+        <button type="button" data-f="done">완료함</button>
+      </div>
+      <ul class="list" id="todoList"></ul>
+    </section>
+
+    <!-- 2) 캘린더 -->
+    <section class="view" id="view-cal" hidden>
+      <div class="calhead">
+        <button class="btn ghost" id="prevMonth" aria-label="이전 달">‹</button>
+        <h2 id="monthLabel"></h2>
+        <button class="btn ghost" id="nextMonth" aria-label="다음 달">›</button>
+      </div>
+      <div class="grid week"><span>일</span><span>월</span><span>화</span><span>수</span><span>목</span><span>금</span><span>토</span></div>
+      <div class="grid days" id="calGrid"></div>
+      <p class="legend"><i class="dot t"></i>할 일 <i class="dot w"></i>운동 <i class="dot s"></i>공부</p>
+      <div class="card" id="dayDetail"></div>
+    </section>
+
+    <!-- 3) 운동 -->
+    <section class="view" id="view-gym" hidden>
+      <form class="card" id="gymForm">
+        <div class="row">
+          <input id="gymName" placeholder="운동 종목 (예: 벤치프레스)" list="gymNames" autocomplete="off" required>
+          <datalist id="gymNames"></datalist>
+        </div>
+        <div class="row three">
+          <label>세트<input id="gymSets" type="number" inputmode="numeric" min="1" value="3" required></label>
+          <label>횟수<input id="gymReps" type="number" inputmode="numeric" min="1" value="10" required></label>
+          <label>무게(kg)<input id="gymKg" type="number" inputmode="decimal" min="0" step="0.5" placeholder="선택"></label>
+        </div>
+        <div class="row">
+          <input id="gymDate" type="date" aria-label="날짜">
+          <button class="btn primary" type="submit">기록</button>
+        </div>
+      </form>
+      <h3 class="sub">최근 기록</h3>
+      <ul class="list" id="gymList"></ul>
+    </section>
+
+    <!-- 4) 공부 시간 -->
+    <section class="view" id="view-study" hidden>
+      <div class="card timer">
+        <input id="studySubject" placeholder="과목 (예: 자료구조)" list="subjects" autocomplete="off">
+        <datalist id="subjects"></datalist>
+        <p class="clock" id="clock">00:00:00</p>
+        <button class="btn primary big" id="timerBtn" type="button">공부 시작</button>
+      </div>
+      <form class="row add" id="studyForm">
+        <input id="manualMin" type="number" inputmode="numeric" min="1" placeholder="직접 입력 (분)" required>
+        <input id="studyDate" type="date" aria-label="날짜">
+        <button class="btn" type="submit">추가</button>
+      </form>
+      <div class="stats" id="studyStats"></div>
+      <ul class="list" id="studyList"></ul>
+    </section>
+  </main>
+
+  <!-- 아래쪽 탭 메뉴 -->
+  <nav class="tabs" id="tabs">
+    <button data-v="todo" class="on">할 일</button>
+    <button data-v="cal">캘린더</button>
+    <button data-v="gym">운동</button>
+    <button data-v="study">공부</button>
+  </nav>
+
+  <p class="toast" id="toast" role="status"></p>
+  <script src="config.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2/dist/umd/supabase.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

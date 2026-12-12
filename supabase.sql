@@ -1,0 +1,49 @@
+-- =========================================================
+-- 플래너 데이터베이스 만들기
+-- Supabase 화면 왼쪽의 "SQL Editor"에 이 파일 내용을 통째로 붙여넣고 Run 을 누르세요.
+-- 한 번만 실행하면 됩니다.
+-- =========================================================
+
+-- 1) 표(테이블) 3개. 엑셀 시트 3장이라고 생각하면 돼요.
+--    user_id: 누구의 데이터인지. 로그인한 사람의 id가 자동으로 들어갑니다.
+create table if not exists todos (
+  id         text primary key,
+  user_id    uuid not null default auth.uid() references auth.users on delete cascade,
+  text       text not null,
+  date       date not null,
+  done       boolean not null default false,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists workouts (
+  id         text primary key,
+  user_id    uuid not null default auth.uid() references auth.users on delete cascade,
+  name       text not null,
+  sets       int  not null,
+  reps       int  not null,
+  kg         numeric,
+  date       date not null,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists study (
+  id         text primary key,
+  user_id    uuid not null default auth.uid() references auth.users on delete cascade,
+  subject    text,
+  minutes    int  not null,
+  date       date not null,
+  created_at timestamptz not null default now()
+);
+
+-- 2) 보안 규칙 (RLS: Row Level Security)
+--    "자기 데이터만 보고, 쓰고, 지울 수 있다". 이게 없으면 남의 기록도 보일 수 있어요.
+alter table todos    enable row level security;
+alter table workouts enable row level security;
+alter table study    enable row level security;
+
+create policy "own todos"    on todos    for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
+create policy "own workouts" on workouts for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
+create policy "own study"    on study    for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
+
+-- 3) 로그인한 사용자가 표를 읽고 쓸 수 있게 허락 (프로젝트 설정에 따라 자동으로 안 될 수 있어서 직접 적어요)
+grant select, insert, update, delete on todos, workouts, study to authenticated;

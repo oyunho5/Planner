@@ -1,0 +1,98 @@
+/*
+VOICE  차분하고 손에 익는 개인 수첩
+IDEA   잘 만든 종이 플래너: 검은 표지 띠 + 줄 맞춘 속지
+PICTURE 기능 자체(목록, 달력, 타이머)가 화면의 주인공
+COLOUR 흑백만: 검은 표지, 흰 속지, 회색 단계로 구분 / 밤에는 반전
+TYPE   IBM Plex Sans KR 하나, 4단계 크기
+LAYOUT 위 머리띠, 가운데 내용(최대 640px), 아래 고정 탭
+*/
+:root{color-scheme:light dark;
+  --bg:light-dark(#ffffff,#000000);--ink:light-dark(#000000,#ffffff);
+  --soft:light-dark(#6b6b6b,#9a9a9a);--line:light-dark(#e4e4e4,#2a2a2a);
+  --card:light-dark(#f3f3f3,#141414);--navy:#000000;--acc:var(--ink);
+  --t:var(--ink);--w:#8a8a8a;--s:transparent}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "IBM Plex Sans KR",-apple-system,"Apple SD Gothic Neo",sans-serif;overflow-x:clip;padding-bottom:calc(72px + env(safe-area-inset-bottom))}
+button,input{font:inherit;color:inherit}
+
+.top{background:var(--navy);color:#fff;border-bottom:1px solid var(--line);padding:calc(18px + env(safe-area-inset-top)) max(5vw,18px) 22px}
+.top h1{margin:0;font-size:34px;line-height:1.05}
+.today{margin:0 0 6px;opacity:.75;font-size:14px}
+
+main{max-width:640px;margin:0 auto;padding:18px max(4vw,14px)}
+.view[hidden]{display:none}
+
+.row{display:flex;gap:8px;margin-bottom:10px;flex-wrap:wrap}
+.row>input{flex:1 1 160px}
+.row.three label{flex:1 1 0;display:flex;flex-direction:column;font-size:13px;color:var(--soft);gap:4px}
+input{min-height:44px;font-size:16px;padding:8px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);width:100%}
+input[type=date]{flex:0 0 auto;width:auto}
+input:focus-visible,button:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+
+.btn{min-height:44px;padding:0 18px;border-radius:10px;border:1px solid var(--line);background:var(--card);font-weight:600;cursor:pointer}
+.btn.primary{background:var(--ink);border-color:var(--ink);color:var(--bg)}
+.btn.ghost{background:none;border:0;font-size:28px;padding:0 14px}
+.btn.big{width:100%;font-size:18px;min-height:54px}
+.btn.stop{background:var(--bg);border:2px solid var(--ink);color:var(--ink)}
+
+.chips{display:flex;gap:6px;margin:4px 0 12px}
+.chips button{min-height:36px;padding:0 14px;border-radius:999px;border:1px solid var(--line);background:none;font-size:14px;cursor:pointer}
+.chips .on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+
+.list{list-style:none;margin:0;padding:0}
+.list li{display:flex;align-items:center;gap:10px;padding:12px 2px;border-bottom:1px solid var(--line)}
+.list .main{flex:1}
+.list .meta{display:block;font-size:13px;color:var(--soft)}
+.list .done .txt{text-decoration:line-through;color:var(--soft)}
+.check{width:26px;height:26px;flex:none;border-radius:50%;border:2px solid var(--soft);background:none;cursor:pointer;padding:0}
+.done .check{background:var(--acc);border-color:var(--acc)}
+.del{background:none;border:0;color:var(--soft);font-size:20px;width:44px;height:44px;cursor:pointer}
+.empty{color:var(--soft);text-align:center;padding:28px 0;border:0!important;display:block!important}
+
+.card{background:var(--card);border-radius:14px;padding:14px;margin-bottom:14px}
+.sub{font-size:16px;margin:18px 0 4px}
+
+.calhead{display:flex;align-items:center;justify-content:space-between}
+.calhead h2{margin:0;font-size:22px}
+.grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));text-align:center}
+.week{font-size:13px;color:var(--soft);margin:8px 0 4px}
+.week span:first-child{font-weight:700}
+.days button{aspect-ratio:1;border:0;background:none;border-radius:10px;cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;font-size:15px}
+.days button.out{opacity:.3}
+.days button.is-today{font-weight:700;text-decoration:underline;text-underline-offset:3px}
+.days button.sel{background:var(--ink);color:var(--bg)}
+.days button.sel .dot.t{background:var(--bg)}.days button.sel .dot.s{border-color:var(--bg)}
+.dots{display:flex;gap:3px;height:6px}
+.dot{width:6px;height:6px;border-radius:50%;display:inline-block}
+.dot.t{background:var(--t)}.dot.w{background:var(--w)}.dot.s{border:1.5px solid var(--ink)}
+.legend{font-size:13px;color:var(--soft);display:flex;gap:6px;align-items:center;margin:8px 0 14px}
+.legend .dot{margin-left:8px}
+#dayDetail h3{margin:0 0 8px;font-size:16px}
+#dayDetail p{margin:4px 0;font-size:15px}
+
+.timer{text-align:center}
+.clock{font-size:52px;font-weight:700;letter-spacing:.02em;margin:14px 0;font-variant-numeric:tabular-nums}
+.stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:6px 0 10px}
+.stats div{background:var(--card);border-radius:12px;padding:10px;text-align:center}
+.stats b{display:block;font-size:20px}
+.stats span{font-size:13px;color:var(--soft)}
+
+.tabs{position:fixed;left:0;right:0;bottom:0;display:grid;grid-template-columns:repeat(4,1fr);background:var(--bg);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
+.tabs button{min-height:60px;border:0;background:none;font-size:15px;color:var(--soft);cursor:pointer}
+.tabs .on{color:var(--acc);font-weight:700}
+
+.toast{position:fixed;left:50%;bottom:calc(84px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:8px 16px;border-radius:999px;font-size:14px;opacity:0;transition:opacity .2s;pointer-events:none;margin:0}
+.toast.show{opacity:1}
+@media(prefers-reduced-motion:reduce){.toast{transition:none}}
+
+.top{position:relative}
+.logout{position:absolute;right:max(5vw,18px);top:calc(14px + env(safe-area-inset-top));background:none;border:1px solid rgba(255,255,255,.4);color:#fff;border-radius:999px;min-height:36px;padding:0 14px;font-size:13px;cursor:pointer}
+.login{max-width:440px;margin:24px auto;padding:0 16px}
+.login[hidden]{display:none}
+.login form{display:flex;flex-direction:column;gap:10px;padding:20px}
+.login h2{margin:0;font-size:24px}
+.meta{color:var(--soft);font-size:14px;margin:0 0 6px}
+.err{color:var(--acc);font-size:14px;margin:0;min-height:1.5em}
+main[hidden],.tabs[hidden]{display:none}

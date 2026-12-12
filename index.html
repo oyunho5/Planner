@@ -117,8 +117,12 @@
           <button class="btn primary" type="submit">기록</button>
         </div>
       </form>
-      <div class="subrow"><h3 class="sub" id="gymListTitle">최근 기록</h3>
-        <button class="link" type="button" id="gymAllBtn">전체 보기</button></div>
+      <div class="subrow"><h3 class="sub" id="gymListTitle">오늘 기록</h3>
+        <button class="link" type="button" id="gymAllBtn">전체 부위</button></div>
+      <div class="chips" id="gymMode">
+        <button type="button" data-m="today" class="on">오늘</button>
+        <button type="button" data-m="days">날짜별</button>
+      </div>
       <ul class="list" id="gymList"></ul>
     </section>
 

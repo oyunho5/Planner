@@ -252,3 +252,6 @@ select{min-height:44px;font:inherit;font-size:16px;padding:0 12px;border:1px sol
 .subjrow b{font-variant-numeric:tabular-nums}
 .subjrow .bar{grid-column:1/-1;height:4px;background:var(--line);border-radius:2px;width:auto;display:block}
 .subjrow .bar i{display:block;height:100%;background:var(--acc);border-radius:2px}
+
+.list .dayhead{font-weight:700;font-size:14px;padding:16px 2px 6px;border-bottom:2px solid var(--ink);display:block}
+#gymMode{margin:0 0 6px}

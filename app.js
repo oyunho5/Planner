@@ -13,7 +13,7 @@
 // 로그인한 상태면 뒤이어 Supabase(인터넷 서버)에도 저장합니다.
 const KEY = 'planner.v1';
 const KINDS = ['todos', 'workouts', 'study', 'events'];   // Supabase의 표 이름과 같아요
-const APP_VERSION = '2026.12.12-13';   // 고칠 때마다 올려요. 설정 화면에 보여요
+const APP_VERSION = '2026.12.12-14';   // 고칠 때마다 올려요. 설정 화면에 보여요
 const empty = () => ({ todos: [], workouts: [], study: [], events: [], timer: null });
 
 // config.js에 주소와 키가 있으면 Supabase에 연결, 없으면 null (이 기기에만 저장)
@@ -130,6 +130,7 @@ function renderSettings() {
       <button class="del" type="button" data-catdel="${i}" aria-label="분류 지우기">×</button></div>`).join('');
   $('appVer').textContent = APP_VERSION;
   renderPush();
+  renderExMgr();
 }
 $('settingsBtn').addEventListener('click', () => { renderSettings(); $('settingsView').hidden = false; });
 $('settingsClose').addEventListener('click', () => $('settingsView').hidden = true);
@@ -148,7 +149,7 @@ $('settingsView').addEventListener('click', e => {
   if (e.target.id === 'refreshBtn') refreshApp();
 });
 // 설정을 닫을 때 캘린더의 분류 버튼도 새로 그리기
-$('settingsClose').addEventListener('click', () => { if (currentView === 'cal') renderCal(); });
+$('settingsClose').addEventListener('click', () => { if (currentView === 'cal') renderCal(); if (currentView === 'gym') renderGym(); });
 
 // ---------- 일정 알림 (웹 푸시) ----------
 // 아이폰은 "홈 화면에 추가"한 앱(iOS 16.4 이상)에서만 웹 알림을 받을 수 있어요.
@@ -205,6 +206,81 @@ $('settingsView').addEventListener('input', e => {
   document.querySelectorAll(`button[data-k="${e.target.dataset.k}"]`).forEach(b => b.classList.remove('on'));
 });
 applyTheme();
+
+// ---------- 운동 부위·종목 관리 (설정 화면) ----------
+// 이름 바꾸기, 순서 바꾸기(▲▼), 다른 부위로 옮기기, 지우기, 추가하기
+function renderExMgr() {
+  const P = settings.parts;
+  $('exMgr').innerHTML = P.map((p, i) => `<div class="mgpart" data-p="${i}">
+      <div class="mgrow head">
+        <input value="${esc(p.name)}" data-act="rnpart" aria-label="부위 이름">
+        <button type="button" data-act="up" ${i === 0 ? 'disabled' : ''} aria-label="위로">▲</button>
+        <button type="button" data-act="down" ${i === P.length - 1 ? 'disabled' : ''} aria-label="아래로">▼</button>
+        <button type="button" class="del" data-act="delpart" aria-label="부위 지우기">×</button>
+      </div>
+      ${p.ex.map((n, j) => `<div class="mgrow" data-e="${j}">
+        <input value="${esc(n)}" data-act="rnex" aria-label="종목 이름">
+        <select data-act="move" aria-label="다른 부위로 옮기기">${P.map((q, k) => `<option value="${k}" ${k === i ? 'selected' : ''}>${esc(q.name)}</option>`).join('')}</select>
+        <button type="button" data-act="up" ${j === 0 ? 'disabled' : ''} aria-label="위로">▲</button>
+        <button type="button" data-act="down" ${j === p.ex.length - 1 ? 'disabled' : ''} aria-label="아래로">▼</button>
+        <button type="button" class="del" data-act="delex" aria-label="종목 지우기">×</button>
+      </div>`).join('')}
+      <button type="button" class="link" data-act="addex">+ ${esc(p.name)}에 종목 추가</button>
+    </div>`).join('') + '<button type="button" class="btn" data-act="addpart">+ 부위 추가</button>';
+}
+function openExMgr() {
+  renderSettings(); $('settingsView').hidden = false;
+  $('exMgrTitle').scrollIntoView({ block: 'start' });
+}
+// 종목 이름을 바꾸면 지난 기록의 이름도 같이 바꿔요 (그래야 부위별 기록 보기가 맞아요)
+function renameRecords(from, to) {
+  for (const x of store.data.workouts) {
+    const patch = {};
+    if (x.name === from) patch.name = to;
+    if (x.detail?.some(d => d.sup?.name === from)) patch.detail = x.detail.map(d => d.sup?.name === from ? { ...d, sup: { ...d.sup, name: to } } : d);
+    if (Object.keys(patch).length) store.update('workouts', x.id, patch);
+  }
+}
+const swap = (arr, a, b) => { [arr[a], arr[b]] = [arr[b], arr[a]]; };
+$('exMgr').addEventListener('change', e => {
+  const act = e.target.dataset.act, pe = e.target.closest('.mgpart'), i = +pe.dataset.p, P = settings.parts;
+  const row = e.target.closest('[data-e]'), j = row ? +row.dataset.e : -1;
+  const v = e.target.value.trim();
+  if (act === 'rnpart') {
+    if (!v || P.some((p, k) => k !== i && p.name === v)) { toast('비어 있거나 이미 있는 이름이에요'); return renderExMgr(); }
+    P[i].name = v;
+  }
+  if (act === 'rnex') {
+    const old = P[i].ex[j];
+    if (!v || P.some(p => p.ex.includes(v) && v !== old)) { toast('비어 있거나 이미 있는 이름이에요'); return renderExMgr(); }
+    P[i].ex[j] = v; renameRecords(old, v); if (gymEx === old) gymEx = v; if (supName === old) supName = v;
+    toast('이름을 바꿨어요 (지난 기록도 함께)');
+  }
+  if (act === 'move') { const n = P[i].ex.splice(j, 1)[0]; P[+v].ex.push(n); toast(`${n} → ${P[+v].name}`); }
+  saveSettings(); renderExMgr();
+});
+$('exMgr').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  const act = b.dataset.act, P = settings.parts;
+  if (act === 'addpart') { let n = '새 부위', k = 2; while (P.some(p => p.name === n)) n = '새 부위 ' + k++; P.push({ name: n, ex: [] }); }
+  const pe = b.closest('.mgpart'); const i = pe ? +pe.dataset.p : -1;
+  const row = b.closest('[data-e]'), j = row ? +row.dataset.e : -1;
+  if (act === 'up' || act === 'down') {
+    const d = act === 'up' ? -1 : 1;
+    if (row) swap(P[i].ex, j, j + d); else { swap(P, i, i + d); gymPart = 0; }
+  }
+  if (act === 'delpart') {
+    if (P.length === 1) return toast('부위는 하나 이상 있어야 해요');
+    const p = P.splice(i, 1)[0]; gymPart = 0; toast(`${p.name} 부위를 지웠어요 (지난 기록은 남아 있어요)`);
+  }
+  if (act === 'delex') { const n = P[i].ex.splice(j, 1)[0]; if (gymEx === n) gymEx = ''; toast(`${n} 지웠어요 (지난 기록은 남아 있어요)`); }
+  if (act === 'addex') { let n = '새 종목', k = 2; while (P.some(p => p.ex.includes(n))) n = '새 종목 ' + k++; P[i].ex.push(n); }
+  saveSettings(); renderExMgr();
+  if (act === 'addex' || act === 'addpart') {   // 새로 만든 칸에 바로 이름 쓰게
+    const ins = act === 'addex' ? $('exMgr').querySelectorAll(`.mgpart[data-p="${i}"] .mgrow input`) : $('exMgr').querySelectorAll('.mgrow.head input');
+    const last = ins[ins.length - 1]; if (last) { last.focus(); last.select(); }
+  }
+});
 
 // ---------- 화면 전환 (아래 탭) ----------
 const titles = { todo: '할 일', cal: '캘린더', gym: '운동', study: '공부 시간' };
@@ -412,7 +488,6 @@ function setsText(x) {
 // 부위(가슴/어깨/등...)와 그 안의 종목 목록은 설정(settings.parts)에 들어 있어요.
 let gymPart = 0;        // 지금 고른 부위 (settings.parts 안의 순서 번호)
 let gymEx = '';         // 지금 고른 종목 이름
-let gymEdit = false;    // 편집 모드: 종목/부위 지우기
 let gymAll = false;     // 기록 목록: true면 전체, false면 고른 부위만
 let addMode = '';       // 'ex' = 종목 추가 중, 'part' = 부위 추가 중
 const partOf = name => (settings.parts.find(p => p.ex.includes(name)) || {}).name || '기타';
@@ -428,12 +503,12 @@ function renderGym() {
   if (gymPart >= parts.length) gymPart = 0;
   const part = parts[gymPart];
   $('partChips').innerHTML = parts.map((p, i) =>
-    `<button type="button" data-part="${i}" class="${i === gymPart ? 'on' : ''} ${gymEdit ? 'x' : ''}">${esc(p.name)}</button>`).join('')
+    `<button type="button" data-part="${i}" class="${i === gymPart ? 'on' : ''}">${esc(p.name)}</button>`).join('')
     + `<button type="button" class="small add-chip" data-add="part">+ 부위</button>`
-    + `<button type="button" class="small ${gymEdit ? 'on' : ''}" data-edit="1">${gymEdit ? '편집 끝' : '편집'}</button>`;
+    + `<button type="button" class="small" data-edit="1">편집</button>`;
   $('exStep').textContent = part ? `2. ${part.name} 종목 고르기` : '2. 종목 고르기';
   $('exChips').innerHTML = part ? part.ex.map(n =>
-    `<button type="button" data-ex="${esc(n)}" class="${n === gymEx ? 'on' : ''} ${gymEdit ? 'x' : ''}">${esc(n)}</button>`).join('')
+    `<button type="button" data-ex="${esc(n)}" class="${n === gymEx ? 'on' : ''}">${esc(n)}</button>`).join('')
     + `<button type="button" class="add-chip" data-add="ex">+ 종목</button>` : '';
   if (supName === gymEx) supName = '';
   renderGymPicked(); renderSupSel(); renderSets();
@@ -453,25 +528,17 @@ function openAdd(mode) {
 }
 $('partChips').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
-  if (b.dataset.edit) { gymEdit = !gymEdit; $('addForm').hidden = true; return renderGym(); }
+  if (b.dataset.edit) return openExMgr();   // 편집은 설정 화면의 "운동 부위·종목 관리"에서
   if (b.dataset.add) return openAdd('part');
   const i = +b.dataset.part;
-  if (gymEdit) {
-    if (settings.parts.length === 1) return toast('부위는 하나 이상 있어야 해요');
-    const p = settings.parts.splice(i, 1)[0]; saveSettings(); toast(`${p.name} 부위를 지웠어요`);
-    gymPart = 0;
-  } else { gymPart = i; gymEx = ''; }
+  gymPart = i; gymEx = '';
   renderGym();
 });
 $('exChips').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
   if (b.dataset.add) return openAdd('ex');
   const n = b.dataset.ex;
-  if (gymEdit) {
-    const ex = settings.parts[gymPart].ex; ex.splice(ex.indexOf(n), 1); saveSettings();
-    if (gymEx === n) gymEx = '';
-    toast(`${n} 지웠어요 (지난 기록은 남아 있어요)`);
-  } else gymEx = n;
+  gymEx = n;
   renderGym();
 });
 $('addForm').addEventListener('submit', e => {

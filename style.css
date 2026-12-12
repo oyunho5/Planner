@@ -213,3 +213,15 @@ select{min-height:44px;font:inherit;font-size:16px;padding:0 12px;border:1px sol
 .suprow .setno{color:var(--soft);font-weight:700}
 .supname{font-size:11px;color:var(--soft);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .suprow input{border-style:dashed}
+
+/* 설정: 운동 부위·종목 관리 */
+.mgpart{border:1px solid var(--line);border-radius:12px;padding:10px;margin-bottom:10px}
+.mgrow{display:grid;grid-template-columns:minmax(0,1fr) 40px 40px 40px;gap:6px;align-items:center;margin-bottom:10px}
+.mgrow:not(.head) input{grid-column:1/-1}   /* 종목: 첫 줄 이름, 둘째 줄 옮기기·순서·지우기 */
+.mgrow.head{grid-template-columns:minmax(0,1fr) 40px 40px 40px}
+.mgrow.head input{font-weight:700}
+.mgrow:not(.head){padding:0 0 10px 10px;border-bottom:1px solid var(--line)}
+.mgrow select{min-height:40px;font-size:14px;padding:0 6px;width:100%}
+.mgrow button:not(.del){min-height:36px;border:1px solid var(--line);border-radius:8px;background:none;cursor:pointer;font-size:12px;padding:0}
+.mgrow button:disabled{opacity:.3}
+.mgpart .link{min-height:36px;padding-left:10px}

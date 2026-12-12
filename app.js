@@ -13,7 +13,7 @@
 // 로그인한 상태면 뒤이어 Supabase(인터넷 서버)에도 저장합니다.
 const KEY = 'planner.v1';
 const KINDS = ['todos', 'workouts', 'study', 'events'];   // Supabase의 표 이름과 같아요
-const APP_VERSION = '2026.12.12-24';   // 고칠 때마다 올려요. 설정 화면에 보여요
+const APP_VERSION = '2026.12.12-25';   // 고칠 때마다 올려요. 설정 화면에 보여요
 const empty = () => ({ todos: [], workouts: [], study: [], events: [], timer: null });
 
 // config.js에 주소와 키가 있으면 Supabase에 연결, 없으면 null (이 기기에만 저장)
@@ -345,7 +345,8 @@ function renderTodo() {
     <li class="${x.done ? 'done' : ''}" data-id="${esc(x.id)}">
       <button class="check" data-act="toggle" aria-label="완료 표시"></button>
       <span class="main"><span class="txt">${esc(x.text)}</span>
-        <span class="meta">${x.cat ? `<i class="cdot" style="background:${safeColor(x.color)}"></i>${esc(x.cat)} · ` : ''}${x.date < t && !x.done ? '밀림 · ' : ''}${pretty(x.date)}</span></span>
+        <span class="meta">${x.date < t && !x.done ? '밀림 · ' : ''}${pretty(x.date)}</span></span>
+      ${catBtn('todos', x)}
       <button class="del" data-act="del" aria-label="삭제">×</button>
     </li>`).join('') : `<li class="empty">${todoFilter === 'done' ? '아직 완료한 일이 없어요' : '할 일이 없어요. 위에서 추가해 보세요'}</li>`;
 }
@@ -423,7 +424,32 @@ function renderDay() {
 }
 const evLine = x => `<div class="ev" data-id="${esc(x.id)}">
       <span class="main">${x.time ? `<b>${esc(x.time)}</b> ` : ''}${esc(x.title)} <span class="meta">${x.remind === -1 && x.notify_at ? ` · 알림 ${atLabel(x.notify_at)}` : x.remind != null ? ` · 알림 ${x.remind === 0 ? '정시' : x.remind >= 1440 ? '하루 전' : x.remind >= 60 ? (x.remind / 60) + '시간 전' : x.remind + '분 전'}` : ''}</span></span>
-      <button class="del" type="button" aria-label="일정 지우기">×</button></div>`;
+      ${catBtn('events', x)}<button class="del" type="button" aria-label="일정 지우기">×</button></div>`;
+// ---------- 이미 만든 할 일·일정의 분류 바꾸기 ----------
+// 줄 오른쪽의 작은 분류 버튼을 누르면 고르는 창이 떠요
+const catBtn = (kind, x) => `<button type="button" class="catbtn" data-pick="${kind}" data-pid="${esc(x.id)}" aria-label="분류 바꾸기">${x.cat
+  ? `<i style="background:${safeColor(x.color)}"></i>${esc(x.cat)}` : '분류'}</button>`;
+let picking = null;   // { kind, id }
+function openPick(kind, id) {
+  picking = { kind, id };
+  const x = store.data[kind].find(x => x.id === id); if (!x) return;
+  $('pickTitle').textContent = `"${kind === 'todos' ? x.text : x.title}" 분류`;
+  $('pickList').innerHTML = `<button type="button" data-pc="" class="${!x.cat ? 'on' : ''}"><i style="background:transparent;border:1px solid var(--line)"></i>분류 없음</button>`
+    + settings.cats.map(c => `<button type="button" data-pc="${esc(c.name)}" class="${x.cat === c.name ? 'on' : ''}"><i style="background:${safeColor(c.color)}"></i>${esc(c.name)}</button>`).join('');
+  $('pickView').hidden = false;
+}
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-pick]'); if (!b) return;
+  e.stopPropagation(); openPick(b.dataset.pick, b.dataset.pid);
+}, true);   // true = 다른 클릭 동작(완료 체크 등)보다 먼저 처리
+$('pickView').addEventListener('click', e => {
+  if (e.target === $('pickView') || e.target.id === 'pickClose') { $('pickView').hidden = true; return; }
+  const b = e.target.closest('[data-pc]'); if (!b || !picking) return;
+  const c = settings.cats.find(c => c.name === b.dataset.pc);
+  store.update(picking.kind, picking.id, { cat: c ? c.name : null, color: c ? c.color : null });
+  $('pickView').hidden = true; picking = null;
+  render[currentView](); toast('분류를 바꿨어요');
+});
 // 캘린더의 운동: 부위 이름만 버튼으로 보여주고, 누르면 그 부위의 종목과 세트가 펼쳐져요
 let calOpenPart = '';
 // 할 일 이름에 그날 운동한 부위 이름이 들어 있으면(예: "어깨 운동") 그 할 일과 운동을 하나로 묶어요.
@@ -431,9 +457,9 @@ let calOpenPart = '';
 function todoLine(x, gym, gymDone, linked) {
   const part = [...gymDone].find(p => p !== '기타' && x.text.includes(p));
   const mark = `<span class="tmark">${x.done ? '✓' : '○'}</span> ${esc(x.text)}`;
-  if (!part) return `<p class="tline">${mark}</p>`;
+  if (!part) return `<div class="tline"><span class="main">${mark}</span>${catBtn('todos', x)}</div>`;
   linked.add(part);
-  return `<button type="button" class="todolink ${part === calOpenPart ? 'on' : ''}" data-gp="${esc(part)}">${mark}<span class="meta"> · 한 운동 보기</span><span class="chev">›</span></button>
+  return `<div class="tline"><button type="button" class="todolink ${part === calOpenPart ? 'on' : ''}" data-gp="${esc(part)}">${mark}<span class="meta"> · 한 운동 보기</span><span class="chev">›</span></button>${catBtn('todos', x)}</div>
     ${part === calOpenPart ? gymRecs(gym, part) : ''}`;
 }
 // 캘린더의 공부: 총 시간 줄을 누르면 과목별 시간이 펼쳐져요 (많이 한 과목부터)

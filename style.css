@@ -166,13 +166,26 @@ select{min-height:44px;font:inherit;font-size:16px;padding:0 12px;border:1px sol
 .grp-head .chev{color:var(--soft);transition:transform .15s}
 .grp.open .chev{transform:rotate(90deg)}
 .detail{padding:6px 0 4px}
-.tl{position:relative;height:26px;border-radius:6px;background:var(--card);border:1px solid var(--line);overflow:hidden}
-.tl i{position:absolute;top:0;bottom:0;background:var(--acc);min-width:2px;border-radius:2px}
-.tl b{position:absolute;top:0;bottom:0;width:1px;background:var(--line)}
-.ticks{display:flex;justify-content:space-between;font-size:12px;color:var(--soft);margin:3px 0 8px;font-variant-numeric:tabular-nums}
 .sess{display:flex;align-items:center;gap:8px;font-size:15px;padding:2px 0;font-variant-numeric:tabular-nums}
 .sess .main{flex:1}
 .sess .del{width:36px;height:36px}
 @media(prefers-reduced-motion:reduce){.grp-head .chev{transition:none}}
 #studyForm .meta{margin:0 0 10px}
 #studyForm .btn{width:100%}
+
+.tlctl{display:flex;gap:6px;align-items:center;margin-bottom:8px}
+.tlctl .sp{flex:1}
+.tlctl button{min-height:36px;min-width:36px;padding:0 10px;border-radius:999px;border:1px solid var(--line);background:none;font-size:13px;cursor:pointer}
+.tlctl button.on{background:var(--acc);color:var(--on-acc);border-color:var(--acc)}
+.tlctl button[data-tl=in],.tlctl button[data-tl=out]{font-size:18px;padding:0}
+.tlctl button:disabled{opacity:.35}
+.tlwrap{overflow-x:auto;-webkit-overflow-scrolling:touch;padding-bottom:4px}
+.tlin{position:relative;min-width:100%}
+.tl{position:relative;height:44px;border-radius:8px;background:var(--card);border:1px solid var(--line);overflow:hidden}
+.tl i{position:absolute;top:4px;bottom:4px;background:var(--acc);min-width:3px;border-radius:4px;overflow:hidden}
+.tl i em{font-style:normal;font-size:11px;color:var(--on-acc);padding-left:4px;line-height:36px;white-space:nowrap}
+.tl b{position:absolute;top:0;bottom:0;width:1px;background:var(--line)}
+.ticks{position:relative;height:20px;font-size:12px;color:var(--soft);margin:2px 0 8px;font-variant-numeric:tabular-nums}
+.ticks span{position:absolute;transform:translateX(-50%);white-space:nowrap}
+.ticks span:first-child{transform:none}
+.ticks span:last-child{transform:translateX(-100%)}

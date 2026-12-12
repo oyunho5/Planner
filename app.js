@@ -13,7 +13,7 @@
 // 로그인한 상태면 뒤이어 Supabase(인터넷 서버)에도 저장합니다.
 const KEY = 'planner.v1';
 const KINDS = ['todos', 'workouts', 'study', 'events'];   // Supabase의 표 이름과 같아요
-const APP_VERSION = '2026.12.12-8';   // 고칠 때마다 올려요. 설정 화면에 보여요
+const APP_VERSION = '2026.12.12-9';   // 고칠 때마다 올려요. 설정 화면에 보여요
 const empty = () => ({ todos: [], workouts: [], study: [], events: [], timer: null });
 
 // config.js에 주소와 키가 있으면 Supabase에 연결, 없으면 null (이 기기에만 저장)
@@ -469,19 +469,56 @@ let openGroup = '';
 $('studyList').addEventListener('click', e => {
   const del = e.target.closest('.sess .del');
   if (del) { store.remove('study', del.closest('.sess').dataset.id); return renderStudy(); }
+  const tl = e.target.closest('[data-tl]');
+  if (tl) {
+    const k = tl.dataset.tl;
+    if (k === 'fit') tlFit = true; if (k === 'all') tlFit = false;
+    if (k === 'in') tlScale = Math.min(8, tlScale * 2); if (k === 'out') tlScale = Math.max(1, tlScale / 2);
+    // 확대/축소할 때 보던 가운데 위치를 유지해요
+    const w0 = document.querySelector('.tlwrap');
+    const mid = w0 && (k === 'in' || k === 'out') ? (w0.scrollLeft + w0.clientWidth / 2) / w0.scrollWidth : 0;
+    renderStudy();
+    const w1 = document.querySelector('.tlwrap');
+    if (w1 && mid) w1.scrollLeft = mid * w1.scrollWidth - w1.clientWidth / 2;
+    return;
+  }
   const head = e.target.closest('.grp-head');
   if (head) { const k = head.closest('.grp').dataset.key; openGroup = openGroup === k ? '' : k; renderStudy(); }
 });
 const hm = iso => { const d = new Date(iso); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
-// 24시간 막대: 0시~24시 중 공부한 구간을 칠해요 (자정을 넘기면 그날 안쪽만)
+// 시간 막대: 공부한 구간을 칠해요.
+// 보기 방법 - 맞춤: 공부한 시간대만 크게 / 24시간: 하루 전체.  +/- 로 확대하고 옆으로 밀어서 봐요.
+let tlFit = true, tlScale = 1;
 function timeline(date, items) {
   const day0 = parse(date).getTime();
-  const blocks = items.filter(x => x.start_at && x.end_at).map(x => {
-    const a = Math.max(0, (new Date(x.start_at) - day0) / 60000), b = Math.min(1440, (new Date(x.end_at) - day0) / 60000);
-    return b > a ? `<i style="left:${a / 14.4}%;width:${(b - a) / 14.4}%" title="${hm(x.start_at)}–${hm(x.end_at)}"></i>` : '';
-  }).join('');
-  return `<div class="tl" role="img" aria-label="하루 중 공부한 시간">${[25, 50, 75].map(p => `<b style="left:${p}%"></b>`).join('')}${blocks}</div>
-    <div class="ticks"><span>0시</span><span>6시</span><span>12시</span><span>18시</span><span>24시</span></div>`;
+  const spans = items.filter(x => x.start_at && x.end_at).map(x => [
+    Math.max(0, (new Date(x.start_at) - day0) / 60000), Math.min(1440, (new Date(x.end_at) - day0) / 60000), x
+  ]).filter(([a, b]) => b > a);
+  // 보여줄 범위(분): 맞춤이면 공부한 구간 앞뒤로 1시간 여유
+  let from = 0, to = 1440;
+  if (tlFit && spans.length) {
+    from = Math.max(0, Math.floor(Math.min(...spans.map(s => s[0])) / 60) * 60 - 60);
+    to = Math.min(1440, Math.ceil(Math.max(...spans.map(s => s[1])) / 60) * 60 + 60);
+  }
+  const span = to - from, pct = m => (m - from) / span * 100;
+  const hours = span / 60, every = Math.max(1, Math.ceil(hours / (6 * tlScale)));   // 화면 한 폭에 눈금 글자 6개쯤
+  let ticks = '', lines = '';
+  for (let h = from / 60; h <= to / 60; h++) {
+    if (h > from / 60 && h < to / 60) lines += `<b style="left:${pct(h * 60)}%"></b>`;
+    if ((h - from / 60) % every === 0) ticks += `<span style="left:${pct(h * 60)}%">${h}시</span>`;
+  }
+  const blocks = spans.map(([a, b, x]) => `<i style="left:${pct(a)}%;width:${(b - a) / span * 100}%"><em>${hm(x.start_at)}</em></i>`).join('');
+  return `<div class="tlctl">
+      <button type="button" data-tl="fit" class="${tlFit ? 'on' : ''}">공부한 시간대</button>
+      <button type="button" data-tl="all" class="${tlFit ? '' : 'on'}">24시간</button>
+      <span class="sp"></span>
+      <button type="button" data-tl="out" aria-label="축소" ${tlScale === 1 ? 'disabled' : ''}>−</button>
+      <button type="button" data-tl="in" aria-label="확대" ${tlScale === 8 ? 'disabled' : ''}>+</button>
+    </div>
+    <div class="tlwrap"><div class="tlin" style="width:${tlScale * 100}%">
+      <div class="tl" role="img" aria-label="하루 중 공부한 시간">${lines}${blocks}</div>
+      <div class="ticks">${ticks}</div>
+    </div></div>`;
 }
 function renderStudy() {
   const S = store.data.study, t = today();

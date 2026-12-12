@@ -104,3 +104,17 @@ alter table user_settings enable row level security;
 drop policy if exists "own settings" on user_settings;
 create policy "own settings" on user_settings for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
 grant select, insert, update, delete on user_settings to authenticated;
+
+-- 11) 운동 시간 (하루에 하나: 시작·끝 시각) (2026-12-12 추가)
+create table if not exists gym_times (
+  id         text primary key,
+  user_id    uuid not null default auth.uid() references auth.users on delete cascade,
+  date       date not null,
+  start_at   timestamptz not null,
+  end_at     timestamptz not null,
+  created_at timestamptz not null default now()
+);
+alter table gym_times enable row level security;
+drop policy if exists "own gym_times" on gym_times;
+create policy "own gym_times" on gym_times for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
+grant select, insert, update, delete on gym_times to authenticated;

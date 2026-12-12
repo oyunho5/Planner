@@ -292,3 +292,10 @@ select{min-height:44px;font:inherit;font-size:16px;padding:0 12px;border:1px sol
 .dayhead2 .chev{color:var(--soft);transition:transform .15s}
 .dayrow.open .chev{transform:rotate(90deg)}
 .dayrow.open{border-bottom:2px solid var(--ink)!important}
+
+/* 운동 시간 줄 (시작 ~ 끝) */
+.list .gtime{display:flex;align-items:center;gap:6px}
+.gtime .gtl{font-weight:600;font-size:14px;white-space:nowrap}
+.gtime input[type=time]{flex:1 1 0;min-width:0;width:auto;padding:6px 4px;font-size:14px}
+.gtime .tot{font-weight:700;font-size:13px;white-space:nowrap}
+.gtime .del{flex:none}

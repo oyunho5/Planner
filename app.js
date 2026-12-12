@@ -12,9 +12,9 @@
 // 데이터는 항상 이 기기(localStorage)에 먼저 저장해서 화면이 바로 바뀌고,
 // 로그인한 상태면 뒤이어 Supabase(인터넷 서버)에도 저장합니다.
 const KEY = 'planner.v1';
-const KINDS = ['todos', 'workouts', 'study', 'events'];   // Supabase의 표 이름과 같아요
-const APP_VERSION = '2026.12.12-29';   // 고칠 때마다 올려요. 설정 화면에 보여요
-const empty = () => ({ todos: [], workouts: [], study: [], events: [], timer: null });
+const KINDS = ['todos', 'workouts', 'study', 'events', 'gym_times'];   // Supabase의 표 이름과 같아요
+const APP_VERSION = '2026.12.12-30';   // 고칠 때마다 올려요. 설정 화면에 보여요
+const empty = () => ({ todos: [], workouts: [], study: [], events: [], gym_times: [], timer: null });
 
 // config.js에 주소와 키가 있으면 Supabase에 연결, 없으면 null (이 기기에만 저장)
 const cfg = window.PLANNER_CONFIG || {};
@@ -58,9 +58,10 @@ const store = {
     if (!db || !user) return;
     const res = await Promise.all(KINDS.map(k => db.from(k).select('*').order('created_at', { ascending: false })));
     // 표마다 따로 확인해요. 한 표가 없어도(예: events 표를 아직 안 만듦) 나머지는 받아와요.
-    const ok = KINDS.filter((k, i) => !res[i].error);
+    const ok = KINDS.filter((k, i) => !res[i].error && Array.isArray(res[i].data));
     KINDS.forEach((k, i) => { if (res[i].error) console.error(k, res[i].error); });
     if (!ok.includes('events') && ok.length) toast('일정 표가 아직 없어요. supabase.sql의 4번을 실행해 주세요');
+    else if (!ok.includes('gym_times') && ok.length) toast('운동 시간 표가 아직 없어요. supabase.sql의 11번을 실행해 주세요');
     if (!ok.length) { toast('서버에서 불러오지 못했어요'); return; }
     const cloudEmpty = ok.every(k => res[KINDS.indexOf(k)].data.length === 0);
     const localHas = ok.some(k => this.data[k].length);
@@ -461,7 +462,7 @@ function renderDay() {
     </div>`).join('');
   $('dayDetail').innerHTML = `<h3>${pretty(d)}</h3>
     ${groupsHtml}
-    ${gymParts(gym.filter(x => !linked.has(partOf(x.name))))}
+    ${gymParts(gym.filter(x => !linked.has(partOf(x.name))), d)}
     ${total ? studyDay(st, total) : ''}
     ${!evs.length && !todos.length && !gym.length && !total ? '<p class="meta">기록이 없어요</p>' : ''}`;
 }
@@ -520,11 +521,12 @@ function studyDay(st, total) {
 }
 const gymRecs = (gym, part) => dayOrder(gym.filter(x => partOf(x.name) === part)).map(x =>
   `<div class="gymday"><p>${recTitle(x)}${x.detail?.length ? '' : ' · ' + setsText(x)}</p>${setsLines(x)}</div>`).join('');
-function gymParts(gym) {
+function gymParts(gym, d) {
   if (!gym.length) return '';
+  const gt = gymTime(d);
   const order = settings.parts.map(p => p.name);
   const parts = [...new Set(gym.map(x => partOf(x.name)))].sort((a, b) => (order.indexOf(a) + 1 || 99) - (order.indexOf(b) + 1 || 99));
-  return `<div class="gymparts"><i class="dot w"></i><span class="meta">운동</span>
+  return `<div class="gymparts"><i class="dot w"></i><span class="meta">운동${gt ? ' ' + gt.label : ''}</span>
       ${parts.map(p => `<button type="button" data-gp="${esc(p)}" class="${p === calOpenPart ? 'on' : ''}">${esc(p)}</button>`).join('')}</div>
     ${parts.includes(calOpenPart) ? gymRecs(gym, calOpenPart) : ''}`;
 }
@@ -691,23 +693,51 @@ function renderGym() {
       <button class="del" aria-label="삭제">×</button></li>`;
   if (gymMode === 'today') {
     const list = dayOrder(all.filter(x => x.date === today()));
-    $('gymList').innerHTML = list.length ? list.map(item).join('') : '<li class="empty">오늘 기록이 없어요. "날짜별"에서 지난 기록을 볼 수 있어요</li>';
+    $('gymList').innerHTML = timeRow(today())
+      + (list.length ? list.map(item).join('') : '<li class="empty">오늘 기록이 없어요. "날짜별"에서 지난 기록을 볼 수 있어요</li>');
   } else {
-    const dates = [...new Set(all.map(x => x.date))].sort().reverse().slice(0, 30);
+    const dates = [...new Set(all.map(x => x.date).concat(gymAll || !part ? store.data.gym_times.map(x => x.date) : []))].sort().reverse().slice(0, 30);
     // 날짜마다 요약 한 줄 ("가슴·어깨 · 4종목 12세트"), 누르면 그날 기록이 펼쳐져요
     $('gymList').innerHTML = dates.length ? dates.map(d => {
       const recs = dayOrder(all.filter(x => x.date === d));
       const parts = [...new Set(recs.map(x => partOf(x.name)))].join('·');
       const sets = recs.reduce((a, x) => a + (x.detail?.length || x.sets || 0), 0);
-      const open = gymOpenDay === d;
+      const open = gymOpenDay === d, gt = gymTime(d);
       return `<li class="dayrow ${open ? 'open' : ''}"><button type="button" class="dayhead2" data-day="${d}">
-          <span class="main"><b>${pretty(d)}${d === today() ? ' · 오늘' : ''}</b><span class="meta">${esc(parts)} 운동</span></span>
-          <span class="tot">${recs.length}종목 ${sets}세트</span><span class="chev">›</span></button></li>`
-        + (open ? recs.map(item).join('') : '');
+          <span class="main"><b>${pretty(d)}${d === today() ? ' · 오늘' : ''}</b><span class="meta">${parts ? esc(parts) + ' 운동 · ' : ''}${recs.length}종목 ${sets}세트</span></span>
+          <span class="tot">${gt ? gt.dur : ''}</span><span class="chev">›</span></button></li>`
+        + (open ? timeRow(d) + recs.map(item).join('') : '');
     }).join('') : '<li class="empty">아직 기록이 없어요</li>';
   }
 }
 let gymMode = 'today', gymOpenDay = '';
+// ---------- 운동 시간 (하루에 하나: 시작·끝 시각) ----------
+// gym_times 표에 날짜마다 한 줄. 끝이 시작보다 이르면 자정을 넘긴 걸로 봐요.
+const gymTimeRec = d => store.data.gym_times.find(x => x.date === d);
+function gymTime(d) {
+  const x = gymTimeRec(d); if (!x) return null;
+  const m = Math.round((new Date(x.end_at) - new Date(x.start_at)) / 60000);
+  return { dur: mins(m), label: `${hm(x.start_at)}–${hm(x.end_at)} · ${mins(m)}` };
+}
+function timeRow(d) {
+  const x = gymTimeRec(d), gt = gymTime(d);
+  return `<li class="gtime" data-date="${d}"><span class="gtl">운동 시간</span>
+    <input type="time" data-gt="start" value="${x ? hm(x.start_at) : ''}" aria-label="운동 시작 시각">
+    <span class="meta">~</span>
+    <input type="time" data-gt="end" value="${x ? hm(x.end_at) : ''}" aria-label="운동 끝 시각">
+    <span class="tot">${gt ? gt.dur : ''}</span>
+    ${x ? '<button type="button" class="del" data-gtdel="1" aria-label="운동 시간 지우기">×</button>' : ''}</li>`;
+}
+// 시작·끝 칸을 둘 다 채우면 자동 저장 (이미 있으면 고쳐요)
+$('gymList').addEventListener('change', e => {
+  const li = e.target.closest('li.gtime'); if (!li) return;
+  const d = li.dataset.date, v = k => li.querySelector(`[data-gt="${k}"]`).value;
+  const r = timeRange(d, v('start'), v('end')); if (!r) return;
+  const patch = { date: d, start_at: r.st.toISOString(), end_at: r.en.toISOString() };
+  const x = gymTimeRec(d);
+  if (x) store.update('gym_times', x.id, patch); else store.add('gym_times', patch);
+  renderGym(); toast(`운동 시간 ${mins(r.minutes)} 저장했어요`);
+});
 $('gymMode').addEventListener('click', e => { const b = e.target.closest('[data-m]'); if (b) { gymMode = b.dataset.m; renderGym(); } });
 function openAdd(mode) {
   addMode = mode;
@@ -755,6 +785,11 @@ $('gymForm').addEventListener('submit', e => {
   renderGym(); toast(`${gymEx} 기록했어요`);
 });
 $('gymList').addEventListener('click', e => {
+  if (e.target.closest('[data-gtdel]')) {
+    const x = gymTimeRec(e.target.closest('li.gtime').dataset.date);
+    if (x) { store.remove('gym_times', x.id); renderGym(); toast('운동 시간을 지웠어요'); }
+    return;
+  }
   const dh = e.target.closest('[data-day]');
   if (dh) { gymOpenDay = gymOpenDay === dh.dataset.day ? '' : dh.dataset.day; return renderGym(); }
   const li = e.target.closest('li[data-id]'); if (!li) return;

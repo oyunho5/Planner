@@ -13,7 +13,7 @@
 // 로그인한 상태면 뒤이어 Supabase(인터넷 서버)에도 저장합니다.
 const KEY = 'planner.v1';
 const KINDS = ['todos', 'workouts', 'study', 'events'];   // Supabase의 표 이름과 같아요
-const APP_VERSION = '2026.12.12-26';   // 고칠 때마다 올려요. 설정 화면에 보여요
+const APP_VERSION = '2026.12.12-27';   // 고칠 때마다 올려요. 설정 화면에 보여요
 const empty = () => ({ todos: [], workouts: [], study: [], events: [], timer: null });
 
 // config.js에 주소와 키가 있으면 Supabase에 연결, 없으면 null (이 기기에만 저장)
@@ -110,7 +110,35 @@ if (!settings.partsV2) {
   settings.partsV2 = true;
   try { localStorage.setItem(SKEY, JSON.stringify(settings)); } catch (e) {}
 }
-function saveSettings() { try { localStorage.setItem(SKEY, JSON.stringify(settings)); } catch (e) {} }
+// 부위·종목·분류(shared)는 계정에도 저장해서 모든 기기가 같게 봐요. 화면 색·모드는 기기마다 따로예요.
+const sharedJSON = () => JSON.stringify({ parts: settings.parts, cats: settings.cats });
+if (settings.savedAt == null)   // 예전 버전에서 고친 적이 있으면 1, 기본 그대로면 0
+  settings.savedAt = sharedJSON() === JSON.stringify({ parts: defaultParts(), cats: defaultCats() }) ? 0 : 1;
+let lastShared = sharedJSON(), pushTimer;
+function saveSettings() {
+  const now = sharedJSON();
+  if (now !== lastShared) { lastShared = now; settings.savedAt = Date.now(); clearTimeout(pushTimer); pushTimer = setTimeout(pushSettings, 800); }
+  try { localStorage.setItem(SKEY, JSON.stringify(settings)); } catch (e) {}
+}
+async function pushSettings() {
+  if (!db || !user) return;
+  const { error } = await db.from('user_settings').upsert({ user_id: user.id, data: { parts: settings.parts, cats: settings.cats, savedAt: settings.savedAt } });
+  if (error) console.error('settings push', error);
+}
+// 서버와 비교해서 더 최근에 고친 쪽으로 맞춰요
+async function syncSettings() {
+  if (!db || !user) return;
+  const { data, error } = await db.from('user_settings').select('data').maybeSingle();
+  if (error) { console.error('settings pull', error); return; }
+  const remote = data?.data;
+  if (!remote || (settings.savedAt || 0) > (remote.savedAt || 0)) return pushSettings();
+  if ((remote.savedAt || 0) > (settings.savedAt || 0) || sharedJSON() !== JSON.stringify({ parts: remote.parts, cats: remote.cats })) {
+    if (Array.isArray(remote.parts) && remote.parts.length) settings.parts = remote.parts;
+    if (Array.isArray(remote.cats) && remote.cats.length) settings.cats = remote.cats;
+    settings.savedAt = remote.savedAt || 0; lastShared = sharedJSON();
+    try { localStorage.setItem(SKEY, JSON.stringify(settings)); } catch (e) {}
+  }
+}
 
 // 배경색이 밝으면 글자는 검정, 어두우면 흰색 (읽기 쉽게)
 const textOn = hex => { const n = parseInt(hex.slice(1), 16); const l = 0.299 * (n >> 16) + 0.587 * (n >> 8 & 255) + 0.114 * (n & 255); return l > 150 ? '#000000' : '#ffffff'; };
@@ -965,11 +993,11 @@ if (!db) {
     const was = user?.id;
     user = session?.user || null;
     showApp(!!user);
-    if (user && user.id !== was) setTimeout(async () => { await store.pull(); render[currentView](); }, 0);
+    if (user && user.id !== was) setTimeout(async () => { await Promise.all([store.pull(), syncSettings()]); render[currentView](); }, 0);
   });
   // 앱으로 다시 돌아올 때마다 다른 기기에서 바뀐 것 받아오기
   document.addEventListener('visibilitychange', async () => {
-    if (document.visibilityState === 'visible' && user) { await store.pull(); render[currentView](); }
+    if (document.visibilityState === 'visible' && user) { await Promise.all([store.pull(), syncSettings()]); render[currentView](); }
   });
 }
 function koError(m) {

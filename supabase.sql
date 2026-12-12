@@ -93,3 +93,14 @@ alter table todos add column if not exists color text;
 
 -- 9) 하루 안에서 운동 순서 (2026-12-12 추가)
 alter table workouts add column if not exists ord int;
+
+-- 10) 부위·종목·분류 설정을 계정에 저장 (모든 기기에서 같게) (2026-12-12 추가)
+create table if not exists user_settings (
+  user_id    uuid primary key default auth.uid() references auth.users on delete cascade,
+  data       jsonb not null,
+  updated_at timestamptz not null default now()
+);
+alter table user_settings enable row level security;
+drop policy if exists "own settings" on user_settings;
+create policy "own settings" on user_settings for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
+grant select, insert, update, delete on user_settings to authenticated;

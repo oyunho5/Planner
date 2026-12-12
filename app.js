@@ -13,7 +13,7 @@
 // 로그인한 상태면 뒤이어 Supabase(인터넷 서버)에도 저장합니다.
 const KEY = 'planner.v1';
 const KINDS = ['todos', 'workouts', 'study', 'events'];   // Supabase의 표 이름과 같아요
-const APP_VERSION = '2026.12.12-18';   // 고칠 때마다 올려요. 설정 화면에 보여요
+const APP_VERSION = '2026.12.12-19';   // 고칠 때마다 올려요. 설정 화면에 보여요
 const empty = () => ({ todos: [], workouts: [], study: [], events: [], timer: null });
 
 // config.js에 주소와 키가 있으면 Supabase에 연결, 없으면 null (이 기기에만 저장)
@@ -374,7 +374,7 @@ function renderDay() {
       <span class="main">${x.time ? `<b>${esc(x.time)}</b> ` : ''}${esc(x.title)} <span class="meta">· ${esc(x.cat || '')}${x.remind === -1 && x.notify_at ? ` · 알림 ${atLabel(x.notify_at)}` : x.remind != null ? ` · 알림 ${x.remind === 0 ? '정시' : x.remind >= 1440 ? '하루 전' : x.remind >= 60 ? (x.remind / 60) + '시간 전' : x.remind + '분 전'}` : ''}</span></span>
       <button class="del" type="button" aria-label="일정 지우기">×</button></div>`).join('')}
     ${todoAndGym(todos, gym)}
-    ${total ? `<p><i class="dot s"></i> 공부 ${mins(total)}</p>` : ''}
+    ${total ? studyDay(st, total) : ''}
     ${!evs.length && !todos.length && !gym.length && !total ? '<p class="meta">기록이 없어요</p>' : ''}`;
 }
 // 캘린더의 운동: 부위 이름만 버튼으로 보여주고, 누르면 그 부위의 종목과 세트가 펼쳐져요
@@ -394,6 +394,19 @@ function todoAndGym(todos, gym) {
   }).join('');
   return lines + gymParts(gym.filter(x => !linked.has(partOf(x.name))));
 }
+// 캘린더의 공부: 총 시간 줄을 누르면 과목별 시간이 펼쳐져요 (많이 한 과목부터)
+let calStudyOpen = false;
+function studyDay(st, total) {
+  const subj = {};
+  for (const x of st) (subj[x.subject || '공부'] ??= []).push(x);
+  const rows = Object.entries(subj).map(([n, xs]) => [n, xs.reduce((a, x) => a + x.minutes, 0), xs]).sort((a, b) => b[1] - a[1]);
+  return `<button type="button" class="todolink ${calStudyOpen ? 'on' : ''}" data-study="1"><i class="dot s"></i>&nbsp;공부 ${mins(total)}<span class="meta"> · 과목 ${rows.length}개</span><span class="chev">›</span></button>
+    ${calStudyOpen ? `<div class="gymday">${rows.map(([n, m, xs]) => {
+      const times = xs.filter(x => x.start_at).sort((a, b) => a.start_at < b.start_at ? -1 : 1).map(x => `${hm(x.start_at)}–${hm(x.end_at)}`);
+      return `<div class="subjrow"><span class="main">${esc(n)}${times.length ? `<span class="meta">${times.join(', ')}</span>` : ''}</span><b>${mins(m)}</b>
+        <span class="bar"><i style="width:${Math.round(m / total * 100)}%"></i></span></div>`;
+    }).join('')}</div>` : ''}`;
+}
 const gymRecs = (gym, part) => gym.filter(x => partOf(x.name) === part).map(x =>
   `<div class="gymday"><p>${recTitle(x)}${x.detail?.length ? '' : ' · ' + setsText(x)}</p>${setsLines(x)}</div>`).join('');
 function gymParts(gym) {
@@ -406,6 +419,7 @@ function gymParts(gym) {
 }
 $('dayDetail').addEventListener('click', e => {
   const b = e.target.closest('[data-gp]'); if (b) { calOpenPart = calOpenPart === b.dataset.gp ? '' : b.dataset.gp; renderDay(); }
+  if (e.target.closest('[data-study]')) { calStudyOpen = !calStudyOpen; renderDay(); }
 });
 // 색 값이 '#' + 16진수 6자리일 때만 써요 (이상한 값이 화면을 망가뜨리지 않게)
 const safeColor = c => /^#[0-9a-f]{6}$/i.test(c) ? c : '#8a8a8a';

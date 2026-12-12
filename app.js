@@ -13,7 +13,7 @@
 // 로그인한 상태면 뒤이어 Supabase(인터넷 서버)에도 저장합니다.
 const KEY = 'planner.v1';
 const KINDS = ['todos', 'workouts', 'study', 'events'];   // Supabase의 표 이름과 같아요
-const APP_VERSION = '2026.12.12-23';   // 고칠 때마다 올려요. 설정 화면에 보여요
+const APP_VERSION = '2026.12.12-24';   // 고칠 때마다 올려요. 설정 화면에 보여요
 const empty = () => ({ todos: [], workouts: [], study: [], events: [], timer: null });
 
 // config.js에 주소와 키가 있으면 Supabase에 연결, 없으면 null (이 기기에만 저장)
@@ -435,6 +435,19 @@ function todoLine(x, gym, gymDone, linked) {
   linked.add(part);
   return `<button type="button" class="todolink ${part === calOpenPart ? 'on' : ''}" data-gp="${esc(part)}">${mark}<span class="meta"> · 한 운동 보기</span><span class="chev">›</span></button>
     ${part === calOpenPart ? gymRecs(gym, part) : ''}`;
+}
+// 캘린더의 공부: 총 시간 줄을 누르면 과목별 시간이 펼쳐져요 (많이 한 과목부터)
+let calStudyOpen = false;
+function studyDay(st, total) {
+  const subj = {};
+  for (const x of st) (subj[x.subject || '공부'] ??= []).push(x);
+  const rows = Object.entries(subj).map(([n, xs]) => [n, xs.reduce((a, x) => a + x.minutes, 0), xs]).sort((a, b) => b[1] - a[1]);
+  return `<button type="button" class="todolink ${calStudyOpen ? 'on' : ''}" data-study="1"><i class="dot s"></i>&nbsp;공부 ${mins(total)}<span class="meta"> · 과목 ${rows.length}개</span><span class="chev">›</span></button>
+    ${calStudyOpen ? `<div class="gymday">${rows.map(([n, m, xs]) => {
+      const times = xs.filter(x => x.start_at).sort((a, b) => a.start_at < b.start_at ? -1 : 1).map(x => `${hm(x.start_at)}–${hm(x.end_at)}`);
+      return `<div class="subjrow"><span class="main">${esc(n)}${times.length ? `<span class="meta">${times.join(', ')}</span>` : ''}</span><b>${mins(m)}</b>
+        <span class="bar"><i style="width:${Math.round(m / total * 100)}%"></i></span></div>`;
+    }).join('')}</div>` : ''}`;
 }
 const gymRecs = (gym, part) => gym.filter(x => partOf(x.name) === part).map(x =>
   `<div class="gymday"><p>${recTitle(x)}${x.detail?.length ? '' : ' · ' + setsText(x)}</p>${setsLines(x)}</div>`).join('');

@@ -207,3 +207,9 @@ select{min-height:44px;font:inherit;font-size:16px;padding:0 12px;border:1px sol
 .setlines em{font-style:normal;font-size:11px;border:1px solid var(--line);border-radius:6px;padding:0 5px;margin-left:4px;color:var(--soft)}
 .gymday p{margin:4px 0 0}
 .gymday .setlines{margin-left:12px}
+
+.superpick select{width:100%;font-size:15px}
+.suprow{padding-left:14px;grid-template-columns:28px minmax(0,1fr) minmax(0,1fr) 52px 0}
+.suprow .setno{color:var(--soft);font-weight:700}
+.supname{font-size:11px;color:var(--soft);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.suprow input{border-style:dashed}

@@ -104,6 +104,10 @@
       <form class="card" id="gymForm">
         <p class="step">3. 기록하기</p>
         <p class="picked" id="gymPicked">위에서 종목을 골라 주세요</p>
+        <!-- 슈퍼세트: 두 번째 종목을 고르면 세트마다 그 종목 칸이 하나씩 더 생겨요 -->
+        <div class="row superpick">
+          <select id="supSel" aria-label="슈퍼세트로 함께 할 종목"></select>
+        </div>
         <!-- 세트마다 무게와 횟수를 따로 적어요 (app.js의 renderSets) -->
         <div class="sethead"><span>세트</span><span>무게(kg)</span><span>횟수</span><span></span><span></span></div>
         <div id="setRows"></div>

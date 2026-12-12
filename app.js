@@ -13,7 +13,7 @@
 // 로그인한 상태면 뒤이어 Supabase(인터넷 서버)에도 저장합니다.
 const KEY = 'planner.v1';
 const KINDS = ['todos', 'workouts', 'study', 'events'];   // Supabase의 표 이름과 같아요
-const APP_VERSION = '2026.12.12-12';   // 고칠 때마다 올려요. 설정 화면에 보여요
+const APP_VERSION = '2026.12.12-13';   // 고칠 때마다 올려요. 설정 화면에 보여요
 const empty = () => ({ todos: [], workouts: [], study: [], events: [], timer: null });
 
 // config.js에 주소와 키가 있으면 Supabase에 연결, 없으면 null (이 기기에만 저장)
@@ -291,7 +291,7 @@ function renderDay() {
       <span class="main">${x.time ? `<b>${esc(x.time)}</b> ` : ''}${esc(x.title)} <span class="meta">· ${esc(x.cat || '')}${x.remind === -1 && x.notify_at ? ` · 알림 ${atLabel(x.notify_at)}` : x.remind != null ? ` · 알림 ${x.remind === 0 ? '정시' : x.remind >= 1440 ? '하루 전' : x.remind >= 60 ? (x.remind / 60) + '시간 전' : x.remind + '분 전'}` : ''}</span></span>
       <button class="del" type="button" aria-label="일정 지우기">×</button></div>`).join('')}
     ${todos.map(x => `<p>${x.done ? '✓' : '○'} ${esc(x.text)}</p>`).join('')}
-    ${gym.map(x => `<div class="gymday"><p><i class="dot w"></i> ${esc(x.name)}${x.detail?.length ? '' : ' · ' + setsText(x)}</p>${setsLines(x)}</div>`).join('')}
+    ${gym.map(x => `<div class="gymday"><p><i class="dot w"></i> ${recTitle(x)}${x.detail?.length ? '' : ' · ' + setsText(x)}</p>${setsLines(x)}</div>`).join('')}
     ${total ? `<p><i class="dot s"></i> 공부 ${mins(total)}</p>` : ''}
     ${!evs.length && !todos.length && !gym.length && !total ? '<p class="meta">기록이 없어요</p>' : ''}`;
 }
@@ -351,12 +351,23 @@ function renderSets() {
       <span class="setno">↳</span>
       ${numIn(x.kg, 'kg', `${i + 1}세트 드롭 ${j + 1} 무게`)}${numIn(x.reps, 'reps', `${i + 1}세트 드롭 ${j + 1} 횟수`)}
       <span></span>
-      <button class="del" type="button" data-act="deldrop" aria-label="드롭 빼기">×</button></div>`).join('')}`).join('');
+      <button class="del" type="button" data-act="deldrop" aria-label="드롭 빼기">×</button></div>`).join('')}
+    ${supName ? `<div class="setrow suprow" data-i="${i}" data-s="1">
+      <span class="setno">+</span>
+      ${numIn(d.skg ?? '', 'skg', `${i + 1}세트 ${supName} 무게`)}${numIn(d.sreps ?? 10, 'sreps', `${i + 1}세트 ${supName} 횟수`)}
+      <span class="supname">${esc(supName)}</span><span></span></div>` : ''}`).join('');
 }
+// 슈퍼세트로 함께 할 두 번째 종목 (없으면 '')
+let supName = '';
+function renderSupSel() {
+  $('supSel').innerHTML = `<option value="">슈퍼세트 없음 (한 종목만)</option>` + settings.parts.map(p =>
+    `<optgroup label="${esc(p.name)}">${p.ex.filter(n => n !== gymEx).map(n => `<option value="${esc(n)}" ${n === supName ? 'selected' : ''}>+ ${esc(n)} (슈퍼세트)</option>`).join('')}</optgroup>`).join('');
+}
+$('supSel').addEventListener('change', () => { supName = $('supSel').value; renderSets(); renderGymPicked(); });
 $('setRows').addEventListener('input', e => {
   const row = e.target.closest('.setrow'); if (!row) return;
   const set = setDraft[+row.dataset.i];
-  (row.dataset.j != null ? set.drops[+row.dataset.j] : set)[e.target.dataset.f] = e.target.value;
+  (row.dataset.j != null ? set.drops[+row.dataset.j] : set)[e.target.dataset.f] = e.target.value;   // skg/sreps = 슈퍼세트 종목 칸
 });
 $('setRows').addEventListener('click', e => {
   const row = e.target.closest('.setrow'), b = e.target.closest('button'); if (!row || !b) return;
@@ -374,15 +385,22 @@ $('setRows').addEventListener('click', e => {
 $('addSet').addEventListener('click', () => { setDraft.push(JSON.parse(JSON.stringify(setDraft[setDraft.length - 1]))); renderSets(); });
 const toNum = d => ({ kg: d.kg === '' || d.kg == null ? null : +d.kg, reps: +d.reps });
 const readSets = () => setDraft.filter(d => +d.reps > 0).map(d => {
+  const out = toNum(d);
   const drops = d.drops.filter(x => +x.reps > 0).map(toNum);
-  return drops.length ? { ...toNum(d), drops } : toNum(d);
+  if (drops.length) out.drops = drops;
+  // 슈퍼세트: 세트마다 두 번째 종목 이름·무게·횟수를 같이 저장
+  if (supName && +(d.sreps ?? 10) > 0) out.sup = { name: supName, ...toNum({ kg: d.skg ?? '', reps: d.sreps ?? 10 }) };
+  return out;
 });
+// 기록 제목: 슈퍼세트면 "벤치프레스 + 렛풀다운"
+const recTitle = x => { const s = x.detail?.find(d => d.sup); return s ? `${esc(x.name)} + ${esc(s.sup.name)} <span class="tag">슈퍼세트</span>` : esc(x.name); };
 // 기록을 글로: 새 방식 "60kg×10, 70kg×8" / 예전 방식 "3세트 × 10회 · 60kg"
 // 새 방식 기록을 세트 순서대로 한 줄씩: "1세트  20kg×12", "2세트  30kg×4 → 25kg×8 드롭"
 function setsLines(x) {
   if (!Array.isArray(x.detail) || !x.detail.length) return '';
   const one = d => `${d.kg != null ? d.kg + 'kg' : '맨몸'}×${d.reps}`;
-  return `<ol class="setlines">${x.detail.map((d, i) => `<li><b>${i + 1}세트</b><span>${[d, ...(d.drops || [])].map(one).map(esc).join(' → ')}${d.drops?.length ? ' <em>드롭</em>' : ''}</span></li>`).join('')}</ol>`;
+  const short = n => esc(n.length > 6 ? n.slice(0, 6) + '…' : n);   // 줄이 길어지지 않게 이름 줄이기
+  return `<ol class="setlines">${x.detail.map((d, i) => `<li><b>${i + 1}세트</b><span>${d.sup ? short(x.name) + ' ' : ''}${[d, ...(d.drops || [])].map(one).map(esc).join(' → ')}${d.drops?.length ? ' <em>드롭</em>' : ''}${d.sup ? `<br>+ ${short(d.sup.name)} ${esc(one(d.sup))}` : ''}</span></li>`).join('')}</ol>`;
 }
 function setsText(x) {
   const one = d => `${d.kg != null ? d.kg + 'kg' : '맨몸'}×${d.reps}`;
@@ -399,6 +417,11 @@ let gymAll = false;     // 기록 목록: true면 전체, false면 고른 부위
 let addMode = '';       // 'ex' = 종목 추가 중, 'part' = 부위 추가 중
 const partOf = name => (settings.parts.find(p => p.ex.includes(name)) || {}).name || '기타';
 
+function renderGymPicked() {
+  $('gymPicked').innerHTML = !gymEx ? '<span class="meta">위에서 종목을 골라 주세요</span>'
+    : supName ? `${esc(gymEx)} + ${esc(supName)} <span class="meta">· 슈퍼세트</span>`
+    : `${esc(gymEx)} <span class="meta">· ${esc(partOf(gymEx))}</span>`;
+}
 function renderGym() {
   if (!$('setRows').children.length) renderSets();
   const parts = settings.parts;
@@ -412,12 +435,13 @@ function renderGym() {
   $('exChips').innerHTML = part ? part.ex.map(n =>
     `<button type="button" data-ex="${esc(n)}" class="${n === gymEx ? 'on' : ''} ${gymEdit ? 'x' : ''}">${esc(n)}</button>`).join('')
     + `<button type="button" class="add-chip" data-add="ex">+ 종목</button>` : '';
-  $('gymPicked').innerHTML = gymEx ? `${esc(gymEx)} <span class="meta">· ${esc(partOf(gymEx))}</span>` : '<span class="meta">위에서 종목을 골라 주세요</span>';
+  if (supName === gymEx) supName = '';
+  renderGymPicked(); renderSupSel(); renderSets();
   const list = store.data.workouts.filter(x => gymAll || !part || partOf(x.name) === part.name).slice(0, 50);
   $('gymListTitle').textContent = gymAll || !part ? '최근 기록 · 전체' : `최근 기록 · ${part.name}`;
   $('gymAllBtn').textContent = gymAll ? `${part ? part.name : ''}만 보기` : '전체 보기';
   $('gymList').innerHTML = list.length ? list.map(x => `
-    <li data-id="${esc(x.id)}"><span class="main">${gymAll ? `<span class="tag">${esc(partOf(x.name))}</span>` : ''}${esc(x.name)}
+    <li data-id="${esc(x.id)}"><span class="main">${gymAll ? `<span class="tag">${esc(partOf(x.name))}</span>` : ''}${recTitle(x)}
       <span class="meta">${pretty(x.date)}${x.detail?.length ? ` · ${x.detail.length}세트` : ' · ' + setsText(x)}</span>${setsLines(x)}</span>
       <button class="del" aria-label="삭제">×</button></li>`).join('') : '<li class="empty">아직 기록이 없어요</li>';
 }

@@ -13,7 +13,7 @@
 // 로그인한 상태면 뒤이어 Supabase(인터넷 서버)에도 저장합니다.
 const KEY = 'planner.v1';
 const KINDS = ['todos', 'workouts', 'study', 'events'];   // Supabase의 표 이름과 같아요
-const APP_VERSION = '2026.12.12-28';   // 고칠 때마다 올려요. 설정 화면에 보여요
+const APP_VERSION = '2026.12.12-29';   // 고칠 때마다 올려요. 설정 화면에 보여요
 const empty = () => ({ todos: [], workouts: [], study: [], events: [], timer: null });
 
 // config.js에 주소와 키가 있으면 Supabase에 연결, 없으면 null (이 기기에만 저장)
@@ -694,11 +694,20 @@ function renderGym() {
     $('gymList').innerHTML = list.length ? list.map(item).join('') : '<li class="empty">오늘 기록이 없어요. "날짜별"에서 지난 기록을 볼 수 있어요</li>';
   } else {
     const dates = [...new Set(all.map(x => x.date))].sort().reverse().slice(0, 30);
-    $('gymList').innerHTML = dates.length ? dates.map(d => `<li class="dayhead">${pretty(d)}${d === today() ? ' · 오늘' : ''}</li>`
-      + dayOrder(all.filter(x => x.date === d)).map(item).join('')).join('') : '<li class="empty">아직 기록이 없어요</li>';
+    // 날짜마다 요약 한 줄 ("가슴·어깨 · 4종목 12세트"), 누르면 그날 기록이 펼쳐져요
+    $('gymList').innerHTML = dates.length ? dates.map(d => {
+      const recs = dayOrder(all.filter(x => x.date === d));
+      const parts = [...new Set(recs.map(x => partOf(x.name)))].join('·');
+      const sets = recs.reduce((a, x) => a + (x.detail?.length || x.sets || 0), 0);
+      const open = gymOpenDay === d;
+      return `<li class="dayrow ${open ? 'open' : ''}"><button type="button" class="dayhead2" data-day="${d}">
+          <span class="main"><b>${pretty(d)}${d === today() ? ' · 오늘' : ''}</b><span class="meta">${esc(parts)} 운동</span></span>
+          <span class="tot">${recs.length}종목 ${sets}세트</span><span class="chev">›</span></button></li>`
+        + (open ? recs.map(item).join('') : '');
+    }).join('') : '<li class="empty">아직 기록이 없어요</li>';
   }
 }
-let gymMode = 'today';
+let gymMode = 'today', gymOpenDay = '';
 $('gymMode').addEventListener('click', e => { const b = e.target.closest('[data-m]'); if (b) { gymMode = b.dataset.m; renderGym(); } });
 function openAdd(mode) {
   addMode = mode;
@@ -746,6 +755,8 @@ $('gymForm').addEventListener('submit', e => {
   renderGym(); toast(`${gymEx} 기록했어요`);
 });
 $('gymList').addEventListener('click', e => {
+  const dh = e.target.closest('[data-day]');
+  if (dh) { gymOpenDay = gymOpenDay === dh.dataset.day ? '' : dh.dataset.day; return renderGym(); }
   const li = e.target.closest('li[data-id]'); if (!li) return;
   if (e.target.closest('.del')) { store.remove('workouts', li.dataset.id); renderGym(); }
   const mv = e.target.closest('[data-mv]');
@@ -817,7 +828,7 @@ $('studyForm').addEventListener('submit', e => {
   $('studyStart').value = ''; $('studyEnd').value = ''; $('studyCalc').textContent = '시작과 끝을 고르면 공부 시간이 계산돼요.';
   renderStudy(); toast(`${mins(r.minutes)} 추가했어요`);
 });
-let studyMode = 'today';
+let studyMode = 'today', studyOpenDay = '';
 $('studyMode').addEventListener('click', e => { const b = e.target.closest('[data-m]'); if (b) { studyMode = b.dataset.m; renderStudy(); } });
 // 목록: 머리줄을 누르면 펼치기/접기, 안쪽 × 는 그 한 번의 기록만 지우기
 let openGroup = '';
@@ -856,6 +867,8 @@ $('studyList').addEventListener('submit', e => {
   renderStudy(); toast('고쳤어요');
 });
 $('studyList').addEventListener('click', e => {
+  const dh = e.target.closest('[data-day]');
+  if (dh) { studyOpenDay = studyOpenDay === dh.dataset.day ? '' : dh.dataset.day; return renderStudy(); }
   if (e.target.closest('[data-cancel]')) { editId = ''; renaming = null; return renderStudy(); }
   const ed = e.target.closest('.sess .edit');
   if (ed) { editId = ed.closest('.sess').dataset.id; return renderStudy(); }
@@ -952,7 +965,12 @@ function renderStudy() {
   };
   const html = dates.map(d => {
     const gs = groups.filter(g => g.date === d); if (!gs.length) return '';
-    return (studyMode === 'days' ? `<li class="dayhead">${pretty(d)}${d === t ? ' · 오늘' : ''}</li>` : '') + gs.map(grpHtml).join('');
+    if (studyMode !== 'days') return gs.map(grpHtml).join('');
+    // 날짜별: 요약 한 줄 ("공부 3시간 20분 · 과목 2개"), 누르면 과목별로 펼쳐져요
+    const total = gs.reduce((a, g) => a + g.items.reduce((b, x) => b + x.minutes, 0), 0), open = studyOpenDay === d;
+    return `<li class="dayrow ${open ? 'open' : ''}"><button type="button" class="dayhead2" data-day="${d}">
+        <span class="main"><b>${pretty(d)}${d === t ? ' · 오늘' : ''}</b><span class="meta">${gs.map(g => esc(g.subject)).join('·')}</span></span>
+        <span class="tot">${mins(total)}</span><span class="chev">›</span></button></li>` + (open ? gs.map(grpHtml).join('') : '');
   }).join('');
   $('studyList').innerHTML = html || (studyMode === 'today' && groups.length
     ? '<li class="empty">오늘 기록이 없어요. "날짜별"에서 지난 기록을 볼 수 있어요</li>'

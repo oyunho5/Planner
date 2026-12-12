@@ -283,3 +283,12 @@ select{min-height:44px;font:inherit;font-size:16px;padding:0 12px;border:1px sol
 .ordbtns{display:flex;flex-direction:column;gap:4px;flex:none}
 .ordbtns button{width:32px;height:28px;border:1px solid var(--line);border-radius:8px;background:none;font-size:11px;cursor:pointer;padding:0}
 .ordbtns button:disabled{opacity:.25}
+
+/* 날짜별 요약 줄 */
+.list .dayrow{display:block;padding:0}
+.dayhead2{display:flex;align-items:center;gap:10px;width:100%;background:none;border:0;padding:12px 2px;text-align:left;cursor:pointer;min-height:56px}
+.dayhead2 .main b{display:block;font-size:16px}
+.dayhead2 .tot{font-weight:700;white-space:nowrap;font-variant-numeric:tabular-nums}
+.dayhead2 .chev{color:var(--soft);transition:transform .15s}
+.dayrow.open .chev{transform:rotate(90deg)}
+.dayrow.open{border-bottom:2px solid var(--ink)!important}

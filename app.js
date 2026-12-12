@@ -13,7 +13,7 @@
 // 로그인한 상태면 뒤이어 Supabase(인터넷 서버)에도 저장합니다.
 const KEY = 'planner.v1';
 const KINDS = ['todos', 'workouts', 'study', 'events'];   // Supabase의 표 이름과 같아요
-const APP_VERSION = '2026.12.12-22';   // 고칠 때마다 올려요. 설정 화면에 보여요
+const APP_VERSION = '2026.12.12-23';   // 고칠 때마다 올려요. 설정 화면에 보여요
 const empty = () => ({ todos: [], workouts: [], study: [], events: [], timer: null });
 
 // config.js에 주소와 키가 있으면 Supabase에 연결, 없으면 null (이 기기에만 저장)
@@ -132,10 +132,6 @@ function renderSettings() {
     + `<label>직접<input type="color" data-k="${key}" value="${settings[key] || '#000000'}" aria-label="${label} 직접 고르기"></label>`;
   $('accSw').innerHTML = sw('accent', '포인트 색');
   $('headSw').innerHTML = sw('head', '머리띠 색');
-  $('catEdit').innerHTML = settings.cats.map((c, i) => `<div class="catrow" data-i="${i}">
-      <input type="color" value="${esc(c.color)}" data-cat="color" aria-label="분류 색">
-      <input value="${esc(c.name)}" data-cat="name" aria-label="분류 이름">
-      <button class="del" type="button" data-catdel="${i}" aria-label="분류 지우기">×</button></div>`).join('');
   $('appVer').textContent = APP_VERSION;
   renderPush();
 }
@@ -147,16 +143,45 @@ $('settingsView').addEventListener('click', e => {
   const c = e.target.closest('button[data-c]'); if (c) settings[c.dataset.k] = c.dataset.c;
   if (e.target.id === 'resetColors') { settings.accent = ''; settings.head = ''; }
   if (t || c || e.target.id === 'resetColors') { saveSettings(); applyTheme(); renderSettings(); }
+  if (e.target.id === 'refreshBtn') refreshApp();
+});
+
+// ---------- 분류(색) 편집 화면: 할 일 탭·캘린더의 "편집" 버튼 ----------
+function renderCatEdit() {
+  $('catEdit').innerHTML = settings.cats.map((c, i) => `<div class="catrow" data-i="${i}">
+      <input type="color" value="${esc(c.color)}" data-cat="color" aria-label="분류 색">
+      <input value="${esc(c.name)}" data-cat="name" aria-label="분류 이름">
+      <button class="del" type="button" data-catdel="${i}" aria-label="분류 지우기">×</button></div>`).join('');
+}
+function openCatEdit() { renderCatEdit(); $('catView').hidden = false; }
+function closeCatEdit() { $('catView').hidden = true; render[currentView](); }
+// 분류 이름·색을 바꾸면 이미 만든 할 일과 일정도 같이 바꿔요
+function recolorRecords(oldName, patch) {
+  for (const k of ['todos', 'events']) store.data[k].filter(x => x.cat === oldName).forEach(x => store.update(k, x.id, patch));
+}
+$('catView').addEventListener('click', e => {
+  if (e.target === $('catView') || e.target.id === 'catClose') return closeCatEdit();
   const cd = e.target.closest('[data-catdel]');
   if (cd) {
     if (settings.cats.length === 1) return toast('분류는 하나 이상 있어야 해요');
-    settings.cats.splice(+cd.dataset.catdel, 1); saveSettings(); renderSettings();
+    const c = settings.cats.splice(+cd.dataset.catdel, 1)[0]; saveSettings(); renderCatEdit();
+    toast(`${c.name} 분류를 지웠어요 (이미 만든 것은 그대로 남아요)`);
   }
-  if (e.target.id === 'catAdd') { settings.cats.push({ name: '새 분류', color: '#7c5cff' }); saveSettings(); renderSettings(); }
-  if (e.target.id === 'refreshBtn') refreshApp();
+  if (e.target.id === 'catAdd') {
+    let n = '새 분류', k = 2; while (settings.cats.some(c => c.name === n)) n = '새 분류 ' + k++;
+    settings.cats.push({ name: n, color: '#7c5cff' }); saveSettings(); renderCatEdit();
+    const ins = $('catEdit').querySelectorAll('input[data-cat=name]'); ins[ins.length - 1].select();
+  }
 });
-// 설정을 닫을 때 캘린더의 분류 버튼도 새로 그리기
-$('settingsClose').addEventListener('click', () => { if (currentView === 'cal') renderCal(); });
+$('catView').addEventListener('change', e => {
+  const row = e.target.closest('.catrow'); if (!row) return;
+  const c = settings.cats[+row.dataset.i], v = e.target.value.trim();
+  if (e.target.dataset.cat === 'name') {
+    if (!v || settings.cats.some(o => o !== c && o.name === v)) { toast('비어 있거나 이미 있는 이름이에요'); return renderCatEdit(); }
+    recolorRecords(c.name, { cat: v }); c.name = v;
+  } else { recolorRecords(c.name, { color: v }); c.color = v; }
+  saveSettings();
+});
 
 // ---------- 일정 알림 (웹 푸시) ----------
 // 아이폰은 "홈 화면에 추가"한 앱(iOS 16.4 이상)에서만 웹 알림을 받을 수 있어요.
@@ -206,8 +231,6 @@ async function refreshApp() {
   location.reload();
 }
 $('settingsView').addEventListener('input', e => {
-  const row = e.target.closest('.catrow');
-  if (row) { settings.cats[+row.dataset.i][e.target.dataset.cat] = e.target.value; saveSettings(); return; }
   if (e.target.type !== 'color') return;
   settings[e.target.dataset.k] = e.target.value; saveSettings(); applyTheme();
   document.querySelectorAll(`button[data-k="${e.target.dataset.k}"]`).forEach(b => b.classList.remove('on'));
@@ -306,9 +329,10 @@ let todoFilter = 'today';
 let todoCat = '';
 function renderTodoCats() {
   $('todoCats').innerHTML = `<button type="button" data-tc="" class="${todoCat === '' ? 'on' : ''}">분류 없음</button>`
-    + settings.cats.map(c => `<button type="button" data-tc="${esc(c.name)}" class="${c.name === todoCat ? 'on' : ''}"><i style="background:${safeColor(c.color)}"></i>${esc(c.name)}</button>`).join('');
+    + settings.cats.map(c => `<button type="button" data-tc="${esc(c.name)}" class="${c.name === todoCat ? 'on' : ''}"><i style="background:${safeColor(c.color)}"></i>${esc(c.name)}</button>`).join('')
+    + '<button type="button" class="catedit" data-catedit="1">편집</button>';
 }
-$('todoCats').addEventListener('click', e => { const b = e.target.closest('[data-tc]'); if (b) { todoCat = b.dataset.tc; renderTodoCats(); } });
+$('todoCats').addEventListener('click', e => { if (e.target.closest('[data-catedit]')) return openCatEdit(); const b = e.target.closest('[data-tc]'); if (b) { todoCat = b.dataset.tc; renderTodoCats(); } });
 function renderTodo() {
   renderTodoCats();
   const t = today();
@@ -377,7 +401,8 @@ function renderDay() {
   const evs = D.events.filter(x => x.date === d).sort((a, b) => (a.time || '99').localeCompare(b.time || '99'));
   $('evDay').textContent = pretty(d);
   if (!settings.cats.some(c => c.name === evCat)) evCat = settings.cats[0].name;
-  $('evCats').innerHTML = settings.cats.map(c => `<button type="button" data-cat="${esc(c.name)}" class="${c.name === evCat ? 'on' : ''}"><i style="background:${safeColor(c.color)}"></i>${esc(c.name)}</button>`).join('');
+  $('evCats').innerHTML = settings.cats.map(c => `<button type="button" data-cat="${esc(c.name)}" class="${c.name === evCat ? 'on' : ''}"><i style="background:${safeColor(c.color)}"></i>${esc(c.name)}</button>`).join('')
+    + '<button type="button" class="catedit" data-catedit="1">편집</button>';
   // 일정과 할 일을 분류(색)별로 묶어요. 분류 순서는 설정의 순서, 분류 없는 할 일은 맨 아래 "분류 없음"
   const gymDone = new Set(gym.map(x => partOf(x.name))), linked = new Set();
   const catOf = x => x.cat || '';
@@ -436,7 +461,7 @@ $('evRemind').addEventListener('change', () => {
   $('evAt').hidden = !on;
   if (on && !$('evAt').value) $('evAt').value = `${selDay}T${$('evTime').value || '09:00'}`;
 });
-$('evCats').addEventListener('click', e => { const b = e.target.closest('[data-cat]'); if (b) { evCat = b.dataset.cat; renderDay(); } });
+$('evCats').addEventListener('click', e => { if (e.target.closest('[data-catedit]')) return openCatEdit(); const b = e.target.closest('[data-cat]'); if (b) { evCat = b.dataset.cat; renderDay(); } });
 $('evForm').addEventListener('submit', e => {
   e.preventDefault();
   const cat = settings.cats.find(c => c.name === evCat) || settings.cats[0];

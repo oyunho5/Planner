@@ -13,7 +13,7 @@
 // 로그인한 상태면 뒤이어 Supabase(인터넷 서버)에도 저장합니다.
 const KEY = 'planner.v1';
 const KINDS = ['todos', 'workouts', 'study', 'events'];   // Supabase의 표 이름과 같아요
-const APP_VERSION = '2026.12.12-10';   // 고칠 때마다 올려요. 설정 화면에 보여요
+const APP_VERSION = '2026.12.12-11';   // 고칠 때마다 올려요. 설정 화면에 보여요
 const empty = () => ({ todos: [], workouts: [], study: [], events: [], timer: null });
 
 // config.js에 주소와 키가 있으면 Supabase에 연결, 없으면 null (이 기기에만 저장)
@@ -338,24 +338,50 @@ $('nextMonth').addEventListener('click', () => { calMonth.setMonth(calMonth.getM
 
 // ---------- 3-3) 운동 ----------
 // 세트 입력 줄: 무게와 횟수를 세트마다 따로. 처음엔 3세트, "+ 세트 추가"는 바로 위 세트 값을 복사해요.
-let setDraft = [{ kg: '', reps: 10 }, { kg: '', reps: 10 }, { kg: '', reps: 10 }];
+// 드롭세트: 한 세트 안에서 무게를 내려 가며 이어서 하는 것. 세트 줄의 "드롭"을 누르면 아래에 줄이 붙어요.
+let setDraft = [1, 2, 3].map(() => ({ kg: '', reps: 10, drops: [] }));
+const numIn = (v, f, label, extra = '') => `<input type="number" inputmode="${f === 'kg' ? 'decimal' : 'numeric'}" min="${f === 'kg' ? 0 : 1}" ${f === 'kg' ? 'step="0.5" placeholder="맨몸"' : ''} value="${esc(v)}" data-f="${f}" ${extra} aria-label="${label}">`;
 function renderSets() {
   $('setRows').innerHTML = setDraft.map((d, i) => `<div class="setrow" data-i="${i}">
       <span class="setno">${i + 1}</span>
-      <input type="number" inputmode="decimal" min="0" step="0.5" placeholder="맨몸" value="${esc(d.kg)}" data-f="kg" aria-label="${i + 1}세트 무게">
-      <input type="number" inputmode="numeric" min="1" value="${esc(d.reps)}" data-f="reps" aria-label="${i + 1}세트 횟수">
-      <button class="del" type="button" aria-label="${i + 1}세트 빼기">×</button></div>`).join('');
+      ${numIn(d.kg, 'kg', `${i + 1}세트 무게`)}${numIn(d.reps, 'reps', `${i + 1}세트 횟수`)}
+      <button class="drop" type="button" data-act="drop">드롭</button>
+      <button class="del" type="button" data-act="del" aria-label="${i + 1}세트 빼기">×</button></div>
+    ${d.drops.map((x, j) => `<div class="setrow droprow" data-i="${i}" data-j="${j}">
+      <span class="setno">↳</span>
+      ${numIn(x.kg, 'kg', `${i + 1}세트 드롭 ${j + 1} 무게`)}${numIn(x.reps, 'reps', `${i + 1}세트 드롭 ${j + 1} 횟수`)}
+      <span></span>
+      <button class="del" type="button" data-act="deldrop" aria-label="드롭 빼기">×</button></div>`).join('')}`).join('');
 }
-$('setRows').addEventListener('input', e => { const row = e.target.closest('.setrow'); if (row) setDraft[+row.dataset.i][e.target.dataset.f] = e.target.value; });
-$('setRows').addEventListener('click', e => {
-  const row = e.target.closest('.setrow');
-  if (row && e.target.closest('.del')) { if (setDraft.length === 1) return toast('세트는 하나 이상 있어야 해요'); setDraft.splice(+row.dataset.i, 1); renderSets(); }
+$('setRows').addEventListener('input', e => {
+  const row = e.target.closest('.setrow'); if (!row) return;
+  const set = setDraft[+row.dataset.i];
+  (row.dataset.j != null ? set.drops[+row.dataset.j] : set)[e.target.dataset.f] = e.target.value;
 });
-$('addSet').addEventListener('click', () => { setDraft.push({ ...setDraft[setDraft.length - 1] }); renderSets(); });
-const readSets = () => setDraft.filter(d => +d.reps > 0).map(d => ({ kg: d.kg === '' ? null : +d.kg, reps: +d.reps }));
+$('setRows').addEventListener('click', e => {
+  const row = e.target.closest('.setrow'), b = e.target.closest('button'); if (!row || !b) return;
+  const set = setDraft[+row.dataset.i];
+  if (b.dataset.act === 'del') { if (setDraft.length === 1) return toast('세트는 하나 이상 있어야 해요'); setDraft.splice(+row.dataset.i, 1); }
+  if (b.dataset.act === 'drop') {
+    // 새 드롭 줄: 바로 앞 무게의 약 75%(2.5kg 단위)로 미리 채워 둬요
+    const last = set.drops.length ? set.drops[set.drops.length - 1] : set;
+    const kg = last.kg === '' ? '' : Math.max(0, Math.round(+last.kg * 0.75 / 2.5) * 2.5);
+    set.drops.push({ kg, reps: last.reps });
+  }
+  if (b.dataset.act === 'deldrop') set.drops.splice(+row.dataset.j, 1);
+  renderSets();
+});
+$('addSet').addEventListener('click', () => { setDraft.push(JSON.parse(JSON.stringify(setDraft[setDraft.length - 1]))); renderSets(); });
+const toNum = d => ({ kg: d.kg === '' || d.kg == null ? null : +d.kg, reps: +d.reps });
+const readSets = () => setDraft.filter(d => +d.reps > 0).map(d => {
+  const drops = d.drops.filter(x => +x.reps > 0).map(toNum);
+  return drops.length ? { ...toNum(d), drops } : toNum(d);
+});
 // 기록을 글로: 새 방식 "60kg×10, 70kg×8" / 예전 방식 "3세트 × 10회 · 60kg"
 function setsText(x) {
-  if (Array.isArray(x.detail) && x.detail.length) return x.detail.map(d => `${d.kg != null ? d.kg + 'kg' : '맨몸'}×${d.reps}`).join(', ');
+  const one = d => `${d.kg != null ? d.kg + 'kg' : '맨몸'}×${d.reps}`;
+  // 드롭세트는 화살표로 이어서: 80kg×6→60kg×6→40kg×8
+  if (Array.isArray(x.detail) && x.detail.length) return x.detail.map(d => [d, ...(d.drops || [])].map(one).join('→')).join(', ');
   return `${x.sets}세트 × ${x.reps}회${x.kg ? ` · ${x.kg}kg` : ''}`;
 }
 

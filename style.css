@@ -240,3 +240,8 @@ select{min-height:44px;font:inherit;font-size:16px;padding:0 12px;border:1px sol
 .gymparts button{min-height:36px;padding:0 14px;border-radius:999px;border:1px solid var(--line);background:none;font-size:14px;font-weight:600;cursor:pointer}
 .gymparts button.on{background:var(--acc);color:var(--on-acc);border-color:var(--acc)}
 .gymday{margin-left:12px;padding:4px 0 4px 10px;border-left:2px solid var(--line)}
+
+.todolink{display:flex;align-items:center;gap:4px;width:100%;text-align:left;background:none;border:0;padding:6px 0;min-height:40px;font-size:15px;cursor:pointer}
+.todolink .meta{font-size:13px;flex:1}
+.todolink .chev{color:var(--soft);transition:transform .15s}
+.todolink.on .chev{transform:rotate(90deg)}

@@ -13,7 +13,7 @@
 // 로그인한 상태면 뒤이어 Supabase(인터넷 서버)에도 저장합니다.
 const KEY = 'planner.v1';
 const KINDS = ['todos', 'workouts', 'study', 'events'];   // Supabase의 표 이름과 같아요
-const APP_VERSION = '2026.12.12-16';   // 고칠 때마다 올려요. 설정 화면에 보여요
+const APP_VERSION = '2026.12.12-17';   // 고칠 때마다 올려요. 설정 화면에 보여요
 const empty = () => ({ todos: [], workouts: [], study: [], events: [], timer: null });
 
 // config.js에 주소와 키가 있으면 Supabase에 연결, 없으면 null (이 기기에만 저장)
@@ -374,21 +374,36 @@ function renderDay() {
     ${evs.map(x => `<div class="ev" data-id="${esc(x.id)}"><i style="background:${safeColor(x.color)}"></i>
       <span class="main">${x.time ? `<b>${esc(x.time)}</b> ` : ''}${esc(x.title)} <span class="meta">· ${esc(x.cat || '')}${x.remind === -1 && x.notify_at ? ` · 알림 ${atLabel(x.notify_at)}` : x.remind != null ? ` · 알림 ${x.remind === 0 ? '정시' : x.remind >= 1440 ? '하루 전' : x.remind >= 60 ? (x.remind / 60) + '시간 전' : x.remind + '분 전'}` : ''}</span></span>
       <button class="del" type="button" aria-label="일정 지우기">×</button></div>`).join('')}
-    ${todos.map(x => `<p>${x.done ? '✓' : '○'} ${esc(x.text)}</p>`).join('')}
-    ${gymParts(gym)}
+    ${todoAndGym(todos, gym)}
     ${total ? `<p><i class="dot s"></i> 공부 ${mins(total)}</p>` : ''}
     ${!evs.length && !todos.length && !gym.length && !total ? '<p class="meta">기록이 없어요</p>' : ''}`;
 }
 // 캘린더의 운동: 부위 이름만 버튼으로 보여주고, 누르면 그 부위의 종목과 세트가 펼쳐져요
 let calOpenPart = '';
+// 할 일 이름에 그날 운동한 부위 이름이 들어 있으면(예: "어깨 운동") 그 할 일과 운동을 하나로 묶어요.
+// 할 일을 누르면 그 부위의 종목과 세트가 펼쳐지고, 아래 "운동" 줄에는 그 부위가 다시 나오지 않아요.
+function todoAndGym(todos, gym) {
+  const done = new Set(gym.map(x => partOf(x.name)));
+  const linked = new Set();
+  const lines = todos.map(x => {
+    const part = [...done].find(p => p !== '기타' && x.text.includes(p));
+    const mark = `${x.done ? '✓' : '○'} ${esc(x.text)}`;
+    if (!part) return `<p>${mark}</p>`;
+    linked.add(part);
+    return `<button type="button" class="todolink ${part === calOpenPart ? 'on' : ''}" data-gp="${esc(part)}">${mark}<span class="meta"> · 한 운동 보기</span><span class="chev">›</span></button>
+      ${part === calOpenPart ? gymRecs(gym, part) : ''}`;
+  }).join('');
+  return lines + gymParts(gym.filter(x => !linked.has(partOf(x.name))));
+}
+const gymRecs = (gym, part) => gym.filter(x => partOf(x.name) === part).map(x =>
+  `<div class="gymday"><p>${recTitle(x)}${x.detail?.length ? '' : ' · ' + setsText(x)}</p>${setsLines(x)}</div>`).join('');
 function gymParts(gym) {
   if (!gym.length) return '';
   const order = settings.parts.map(p => p.name);
   const parts = [...new Set(gym.map(x => partOf(x.name)))].sort((a, b) => (order.indexOf(a) + 1 || 99) - (order.indexOf(b) + 1 || 99));
   return `<div class="gymparts"><i class="dot w"></i><span class="meta">운동</span>
       ${parts.map(p => `<button type="button" data-gp="${esc(p)}" class="${p === calOpenPart ? 'on' : ''}">${esc(p)}</button>`).join('')}</div>
-    ${parts.includes(calOpenPart) ? gym.filter(x => partOf(x.name) === calOpenPart).map(x =>
-      `<div class="gymday"><p>${recTitle(x)}${x.detail?.length ? '' : ' · ' + setsText(x)}</p>${setsLines(x)}</div>`).join('') : ''}`;
+    ${parts.includes(calOpenPart) ? gymRecs(gym, calOpenPart) : ''}`;
 }
 $('dayDetail').addEventListener('click', e => {
   const b = e.target.closest('[data-gp]'); if (b) { calOpenPart = calOpenPart === b.dataset.gp ? '' : b.dataset.gp; renderDay(); }

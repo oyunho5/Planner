@@ -133,7 +133,11 @@
         <input id="studySubject" placeholder="과목 (예: 자료구조)" list="subjects" autocomplete="off">
         <datalist id="subjects"></datalist>
         <p class="clock" id="clock">00:00:00</p>
-        <button class="btn primary big" id="timerBtn" type="button">공부 시작</button>
+        <p class="meta" id="breakInfo" hidden></p>
+        <div class="row timerbtns">
+          <button class="btn big" id="breakBtn" type="button" hidden>휴식</button>
+          <button class="btn primary big" id="timerBtn" type="button">공부 시작</button>
+        </div>
       </div>
       <form class="card" id="studyForm">
         <p class="step">직접 추가 · 공부 이름, 날짜, 시작·끝 시각</p>
@@ -145,6 +149,8 @@
           <label>시작<input id="studyStart" type="time" required></label>
           <label>끝<input id="studyEnd" type="time" required></label>
         </div>
+        <div class="brks" id="studyBreaks"></div>
+        <button class="btn addset" type="button" data-addbrk="1">+ 휴식 추가 (쉰 시간)</button>
         <p class="meta" id="studyCalc">시작과 끝을 고르면 공부 시간이 계산돼요.</p>
         <button class="btn primary" type="submit">추가</button>
       </form>

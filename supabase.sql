@@ -118,3 +118,6 @@ alter table gym_times enable row level security;
 drop policy if exists "own gym_times" on gym_times;
 create policy "own gym_times" on gym_times for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
 grant select, insert, update, delete on gym_times to authenticated;
+
+-- 12) 공부 중 휴식 (2026-12-12 추가). 예: [{"s":"2026-12-12T06:00:00Z","e":"2026-12-12T06:30:00Z"}]
+alter table study add column if not exists breaks jsonb;

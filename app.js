@@ -13,7 +13,7 @@
 // 로그인한 상태면 뒤이어 Supabase(인터넷 서버)에도 저장합니다.
 const KEY = 'planner.v1';
 const KINDS = ['todos', 'workouts', 'study', 'events', 'gym_times'];   // Supabase의 표 이름과 같아요
-const APP_VERSION = '2026.12.12-30';   // 고칠 때마다 올려요. 설정 화면에 보여요
+const APP_VERSION = '2026.12.12-31';   // 고칠 때마다 올려요. 설정 화면에 보여요
 const empty = () => ({ todos: [], workouts: [], study: [], events: [], gym_times: [], timer: null });
 
 // config.js에 주소와 키가 있으면 Supabase에 연결, 없으면 null (이 기기에만 저장)
@@ -820,30 +820,77 @@ function moveWorkout(id, otherId) {
 // 타이머는 "시작한 시각"만 저장합니다. 앱을 닫았다 열어도 계속 흘러가요.
 let tick;
 const fmt = ms => { const s = Math.floor(ms / 1000); return [s / 3600, (s % 3600) / 60, s % 60].map(n => String(Math.floor(n)).padStart(2, '0')).join(':'); };
-function updateClock() { const t = store.data.timer; $('clock').textContent = t ? fmt(Date.now() - t.start) : '00:00:00'; }
+// 휴식: timer.breaks에 쉰 구간을 모아요. 쉬는 중이면 timer.pausedAt에 쉬기 시작한 시각.
+const restMs = (t, now) => (t.breaks || []).reduce((a, b) => a + (b.e - b.s), 0) + (t.pausedAt ? now - t.pausedAt : 0);
+function updateClock() {
+  const t = store.data.timer, now = Date.now();
+  $('clock').textContent = t ? fmt(now - t.start - restMs(t, now)) : '00:00:00';
+  $('breakInfo').hidden = !(t && (t.pausedAt || t.breaks?.length));
+  if (t) $('breakInfo').textContent = t.pausedAt ? `휴식 중 ${fmt(now - t.pausedAt)} · 총 휴식 ${mins(Math.round(restMs(t, now) / 60000))}` : `휴식 ${t.breaks.length}번 · ${mins(Math.round(restMs(t, now) / 60000))}`;
+}
 function syncTimerUI() {
-  const on = !!store.data.timer;
+  const t = store.data.timer, on = !!t;
   $('timerBtn').textContent = on ? '공부 끝' : '공부 시작';
   $('timerBtn').classList.toggle('stop', on);
+  $('breakBtn').hidden = !on;
+  $('breakBtn').textContent = t?.pausedAt ? '다시 시작' : '휴식';
+  $('breakBtn').classList.toggle('primary', !!t?.pausedAt);
+  $('clock').classList.toggle('paused', !!t?.pausedAt);
   clearInterval(tick); if (on) tick = setInterval(updateClock, 1000);
   updateClock();
 }
+$('breakBtn').addEventListener('click', () => {
+  const t = store.data.timer; if (!t) return;
+  t.breaks ??= [];
+  if (t.pausedAt) { t.breaks.push({ s: t.pausedAt, e: Date.now() }); t.pausedAt = null; toast('다시 공부 시작!'); }
+  else { t.pausedAt = Date.now(); toast('휴식 시작. 쉬는 시간은 공부 시간에서 빠져요'); }
+  store.save(); syncTimerUI();
+});
 $('timerBtn').addEventListener('click', () => {
   const t = store.data.timer;
   if (!t) {
     store.data.timer = { start: Date.now(), subject: $('studySubject').value.trim() }; store.save();
   } else {
-    const minutes = Math.round((Date.now() - t.start) / 60000);
+    const now = Date.now();
+    if (t.pausedAt) { (t.breaks ??= []).push({ s: t.pausedAt, e: now }); t.pausedAt = null; }   // 쉬던 중에 끝내면 거기까지 휴식
+    const minutes = Math.round((now - t.start - restMs(t, now)) / 60000);
+    const breaks = (t.breaks || []).filter(b => b.e - b.s >= 60000).map(b => ({ s: new Date(b.s).toISOString(), e: new Date(b.e).toISOString() }));
     store.data.timer = null;
     // 시작·끝 시각도 함께 저장해서, 나중에 하루 중 언제 공부했는지 볼 수 있어요
-    if (minutes >= 1) { store.add('study', { minutes, subject: t.subject || $('studySubject').value.trim(), date: ymd(new Date(t.start)), start_at: new Date(t.start).toISOString(), end_at: new Date().toISOString() }); toast(`${mins(minutes)} 기록했어요`); }
+    if (minutes >= 1) { store.add('study', { minutes, subject: t.subject || $('studySubject').value.trim(), date: ymd(new Date(t.start)), start_at: new Date(t.start).toISOString(), end_at: new Date(now).toISOString(), ...(breaks.length ? { breaks } : {}) }); toast(`${mins(minutes)} 기록했어요`); }
     else { store.save(); toast('1분 미만은 기록하지 않아요'); }
   }
   syncTimerUI(); renderStudy();
 });
 // 직접 추가: 날짜 + 시작 시각 + 끝 시각 → 공부한 분은 자동 계산
 // 끝이 시작보다 이르면 자정을 넘긴 걸로 봐요 (예: 23:00 → 01:00 = 2시간)
-function manualRange() { return timeRange($('studyDate').value || today(), $('studyStart').value, $('studyEnd').value); }
+function manualRange() { return withBreaks(timeRange($('studyDate').value || today(), $('studyStart').value, $('studyEnd').value), $('studyForm')); }
+// ---------- 휴식 칸 (직접 추가·수정) ----------
+// 휴식 한 줄 = 쉬기 시작 ~ 끝 시각. 공부 시작보다 이른 시각이면 다음 날로 봐요(자정 넘김).
+const brkRow = (a = '', b = '') => `<div class="row brk"><span class="meta">휴식</span>
+  <input type="time" data-bs value="${a}" aria-label="휴식 시작"><span class="meta">~</span>
+  <input type="time" data-be value="${b}" aria-label="휴식 끝"><button type="button" class="del" data-delbrk="1" aria-label="휴식 지우기">×</button></div>`;
+function withBreaks(r, box) {
+  if (!r) return r;
+  const at = v => { const d = new Date(r.st); const [h, m] = v.split(':').map(Number); d.setHours(h, m, 0, 0); if (d < r.st) d.setDate(d.getDate() + 1); return d; };
+  const breaks = [];
+  for (const row of box.querySelectorAll('.brk')) {
+    const a = row.querySelector('[data-bs]').value, b = row.querySelector('[data-be]').value;
+    if (!a || !b) continue;
+    let s = at(a), e = at(b); if (e <= s) continue;
+    s = new Date(Math.max(s, r.st)); e = new Date(Math.min(e, r.en)); if (e <= s) continue;   // 공부 시간 밖은 잘라요
+    breaks.push({ s, e });
+  }
+  const rest = Math.round(breaks.reduce((a, b) => a + (b.e - b.s), 0) / 60000);
+  return { ...r, rest, minutes: r.minutes - rest, breaks: breaks.map(b => ({ s: b.s.toISOString(), e: b.e.toISOString() })) };
+}
+const restOf = x => Math.round((x.breaks || []).reduce((a, b) => a + (new Date(b.e) - new Date(b.s)), 0) / 60000);
+document.addEventListener('click', e => {
+  const add = e.target.closest('[data-addbrk]');
+  if (add) { add.previousElementSibling.insertAdjacentHTML('beforeend', brkRow()); add.previousElementSibling.lastElementChild.querySelector('input').focus(); }
+  const del = e.target.closest('[data-delbrk]');
+  if (del) { const f = del.closest('form'); del.closest('.brk').remove(); f.dispatchEvent(new Event('input', { bubbles: true })); }
+});
 function timeRange(date, a, b) {
   if (!a || !b) return null;
   const st = parse(date); const [ah, am] = a.split(':').map(Number); st.setHours(ah, am, 0, 0);
@@ -851,16 +898,17 @@ function timeRange(date, a, b) {
   if (en <= st) en.setDate(en.getDate() + 1);
   return { date, st, en, minutes: Math.round((en - st) / 60000) };
 }
-['studyStart', 'studyEnd', 'studyDate'].forEach(id => $(id).addEventListener('input', () => {
+$('studyForm').addEventListener('input', () => {
   const r = manualRange();
-  $('studyCalc').textContent = r ? `공부 시간: ${mins(r.minutes)}${r.en.getDate() !== r.st.getDate() ? ' (다음 날까지)' : ''}` : '시작과 끝을 고르면 공부 시간이 계산돼요.';
-}));
+  $('studyCalc').textContent = r ? `공부 시간: ${mins(r.minutes)}${r.rest ? ` (휴식 ${mins(r.rest)} 뺌)` : ''}${r.en.getDate() !== r.st.getDate() ? ' (다음 날까지)' : ''}` : '시작과 끝을 고르면 공부 시간이 계산돼요.';
+});
 $('studyForm').addEventListener('submit', e => {
   e.preventDefault();
   const r = manualRange(); if (!r) return toast('시작과 끝 시각을 골라 주세요');
   const subject = $('manualSubject').value.trim(); if (!subject) return toast('공부 이름을 적어 주세요');
-  store.add('study', { minutes: r.minutes, subject, date: r.date, start_at: r.st.toISOString(), end_at: r.en.toISOString() });
-  $('studyStart').value = ''; $('studyEnd').value = ''; $('studyCalc').textContent = '시작과 끝을 고르면 공부 시간이 계산돼요.';
+  if (r.minutes < 1) return toast('휴식이 공부 시간보다 길어요');
+  store.add('study', { minutes: r.minutes, subject, date: r.date, start_at: r.st.toISOString(), end_at: r.en.toISOString(), ...(r.breaks.length ? { breaks: r.breaks } : {}) });
+  $('studyStart').value = ''; $('studyEnd').value = ''; $('studyBreaks').innerHTML = ''; $('studyCalc').textContent = '시작과 끝을 고르면 공부 시간이 계산돼요.';
   renderStudy(); toast(`${mins(r.minutes)} 추가했어요`);
 });
 let studyMode = 'today', studyOpenDay = '';
@@ -876,7 +924,9 @@ function editForm(x) {
     <div class="row three"><label>시작<input name="start" type="time" value="${x.start_at ? hm(x.start_at) : ''}"></label>
       <label>끝<input name="end" type="time" value="${x.end_at ? hm(x.end_at) : ''}"></label>
       <label>또는 분<input name="minutes" type="number" inputmode="numeric" min="1" value="${x.minutes}"></label></div>
-    <p class="meta">시작과 끝을 넣으면 시간은 자동 계산돼요. 비우면 "분" 값을 써요.</p>
+    <div class="brks">${(x.breaks || []).map(b => brkRow(hm(b.s), hm(b.e))).join('')}</div>
+    <button class="btn addset" type="button" data-addbrk="1">+ 휴식 추가</button>
+    <p class="meta">시작과 끝을 넣으면 시간은 자동 계산돼요 (휴식은 빼고). 비우면 "분" 값을 써요.</p>
     <div class="row"><button class="btn primary" type="submit">저장</button><button class="btn" type="button" data-cancel="1">취소</button></div>
   </form>`;
 }
@@ -892,10 +942,15 @@ $('studyList').addEventListener('submit', e => {
   const f = e.target, id = f.dataset.id, v = n => f.elements[n].value.trim();
   if (!v('subject')) return toast('공부 이름을 적어 주세요');
   const patch = { subject: v('subject'), date: v('date') };
-  const r = timeRange(patch.date, v('start'), v('end'));
-  if (r) Object.assign(patch, { minutes: r.minutes, start_at: r.st.toISOString(), end_at: r.en.toISOString() });
+  const r = withBreaks(timeRange(patch.date, v('start'), v('end')), f);
+  const had = store.data.study.find(x => x.id === id)?.breaks?.length;
+  if (r) {
+    if (r.minutes < 1) return toast('휴식이 공부 시간보다 길어요');
+    Object.assign(patch, { minutes: r.minutes, start_at: r.st.toISOString(), end_at: r.en.toISOString() });
+    if (r.breaks.length || had) patch.breaks = r.breaks.length ? r.breaks : null;   // 휴식 칸은 쓸 때만 보내요
+  }
   else if (v('start') || v('end')) return toast('시작과 끝을 둘 다 넣거나 둘 다 비워 주세요');
-  else if (+v('minutes') > 0) Object.assign(patch, { minutes: +v('minutes'), start_at: null, end_at: null });
+  else if (+v('minutes') > 0) Object.assign(patch, { minutes: +v('minutes'), start_at: null, end_at: null }, had ? { breaks: null } : {});
   else return toast('시간을 넣어 주세요');
   store.update('study', id, patch);
   editId = ''; openGroup = patch.date + '|' + patch.subject;   // 고친 기록이 있는 묶음을 열어 둬요
@@ -949,7 +1004,10 @@ function timeline(date, items) {
     if (h > from / 60 && h < to / 60) lines += `<b style="left:${pct(h * 60)}%"></b>`;
     if ((h - from / 60) % every === 0) ticks += `<span style="left:${pct(h * 60)}%">${h}시</span>`;
   }
-  const blocks = spans.map(([a, b, x]) => `<i style="left:${pct(a)}%;width:${(b - a) / span * 100}%"><em>${hm(x.start_at)}</em></i>`).join('');
+  const blocks = spans.map(([a, b, x]) => `<i style="left:${pct(a)}%;width:${(b - a) / span * 100}%"><em>${hm(x.start_at)}</em></i>`).join('')
+    // 휴식 구간은 회색 줄무늬로 덮어요
+    + spans.flatMap(([, , x]) => (x.breaks || []).map(r => [Math.max(from, (new Date(r.s) - day0) / 60000), Math.min(to, (new Date(r.e) - day0) / 60000)]))
+      .filter(([a, b]) => b > a).map(([a, b]) => `<u style="left:${pct(a)}%;width:${(b - a) / span * 100}%" title="휴식"></u>`).join('');
   return `<div class="tlctl">
       <button type="button" data-tl="fit" class="${tlFit ? 'on' : ''}">공부한 시간대</button>
       <button type="button" data-tl="all" class="${tlFit ? '' : 'on'}">24시간</button>
@@ -991,7 +1049,7 @@ function renderStudy() {
         <span class="meta">${g.items.length}번</span></span>
         <span class="tot">${mins(total)}</span><span class="chev">›</span></button>
       ${open ? `<div class="detail">${timeline(g.date, g.items)}
-        ${sess.map(x => x.id === editId ? editForm(x) : `<div class="sess" data-id="${esc(x.id)}"><span class="main">${x.start_at ? `${hm(x.start_at)} – ${hm(x.end_at)}` : '<span class="meta">시각 기록 없음</span>'}</span>
+        ${sess.map(x => x.id === editId ? editForm(x) : `<div class="sess" data-id="${esc(x.id)}"><span class="main">${x.start_at ? `${hm(x.start_at)} – ${hm(x.end_at)}` : '<span class="meta">시각 기록 없음</span>'}${x.breaks?.length ? `<span class="meta rest">휴식 ${x.breaks.map(b => `${hm(b.s)}–${hm(b.e)}`).join(', ')} (${mins(restOf(x))})</span>` : ''}</span>
           <span>${mins(x.minutes)}</span><button class="edit" type="button" aria-label="이 기록 고치기">수정</button><button class="del" type="button" aria-label="이 기록 지우기">×</button></div>`).join('')}
         ${renaming && renaming.d + '|' + renaming.subj === g.key
           ? `<form class="row rnform" data-key="${esc(g.key)}"><input name="to" value="${esc(g.subject)}" list="subjects" required><button class="btn primary" type="submit">바꾸기</button><button class="btn" type="button" data-cancel="1">취소</button></form>`

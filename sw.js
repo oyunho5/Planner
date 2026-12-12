@@ -1,7 +1,7 @@
 // 서비스 워커: 앱 파일을 휴대폰에 저장해 두고, 인터넷이 없어도 열리게 합니다.
 // 항상 인터넷에서 최신 파일을 먼저 받고(network-first), 인터넷이 없을 때만 저장해 둔 파일을 써요.
 // 앱을 고친 뒤에는 아래 CACHE 이름의 숫자를 올리면 폰이 새 버전으로 바꿉니다.
-const CACHE = 'planner-v31';
+const CACHE = 'planner-v32';
 const FILES = ['./', 'index.html', 'style.css', 'app.js', 'config.js', 'manifest.json', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
 self.addEventListener('install', e => {
   self.skipWaiting();   // 새 버전이 오면 기다리지 않고 바로 교체

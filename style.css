@@ -299,3 +299,14 @@ select{min-height:44px;font:inherit;font-size:16px;padding:0 12px;border:1px sol
 .gtime input[type=time]{flex:1 1 0;min-width:0;width:auto;padding:6px 4px;font-size:14px}
 .gtime .tot{font-weight:700;font-size:13px;white-space:nowrap}
 .gtime .del{flex:none}
+
+/* 공부 휴식 */
+.timerbtns{gap:8px}
+.timerbtns .btn{flex:1 1 0}
+.timerbtns #breakBtn:not(.primary){background:none;border:1px solid var(--line)}
+.clock.paused{opacity:.4}
+#breakInfo{margin:0 0 8px}
+.brks .brk{align-items:center;gap:6px;margin:6px 0}
+.brks .brk input{flex:1 1 0;min-width:0;padding:6px 4px}
+.tl u{position:absolute;top:4px;bottom:4px;min-width:2px;border-radius:3px;background:repeating-linear-gradient(135deg,var(--soft) 0 3px,var(--card) 3px 6px);opacity:.85}
+.sess .rest{display:block;font-size:12px}

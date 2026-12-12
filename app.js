@@ -13,7 +13,7 @@
 // 로그인한 상태면 뒤이어 Supabase(인터넷 서버)에도 저장합니다.
 const KEY = 'planner.v1';
 const KINDS = ['todos', 'workouts', 'study', 'events'];   // Supabase의 표 이름과 같아요
-const APP_VERSION = '2026.12.12-17';   // 고칠 때마다 올려요. 설정 화면에 보여요
+const APP_VERSION = '2026.12.12-18';   // 고칠 때마다 올려요. 설정 화면에 보여요
 const empty = () => ({ todos: [], workouts: [], study: [], events: [], timer: null });
 
 // config.js에 주소와 키가 있으면 Supabase에 연결, 없으면 null (이 기기에만 저장)
@@ -138,7 +138,6 @@ function renderSettings() {
       <button class="del" type="button" data-catdel="${i}" aria-label="분류 지우기">×</button></div>`).join('');
   $('appVer').textContent = APP_VERSION;
   renderPush();
-  renderExMgr();
 }
 $('settingsBtn').addEventListener('click', () => { renderSettings(); $('settingsView').hidden = false; });
 $('settingsClose').addEventListener('click', () => $('settingsView').hidden = true);
@@ -157,7 +156,7 @@ $('settingsView').addEventListener('click', e => {
   if (e.target.id === 'refreshBtn') refreshApp();
 });
 // 설정을 닫을 때 캘린더의 분류 버튼도 새로 그리기
-$('settingsClose').addEventListener('click', () => { if (currentView === 'cal') renderCal(); if (currentView === 'gym') renderGym(); });
+$('settingsClose').addEventListener('click', () => { if (currentView === 'cal') renderCal(); });
 
 // ---------- 일정 알림 (웹 푸시) ----------
 // 아이폰은 "홈 화면에 추가"한 앱(iOS 16.4 이상)에서만 웹 알림을 받을 수 있어요.
@@ -215,7 +214,7 @@ $('settingsView').addEventListener('input', e => {
 });
 applyTheme();
 
-// ---------- 운동 부위·종목 관리 (설정 화면) ----------
+// ---------- 운동 부위·종목 편집 (운동 탭의 "편집" 버튼) ----------
 // 이름 바꾸기, 순서 바꾸기(▲▼), 다른 부위로 옮기기, 지우기, 추가하기
 function renderExMgr() {
   const P = settings.parts;
@@ -236,10 +235,10 @@ function renderExMgr() {
       <button type="button" class="link" data-act="addex">+ ${esc(p.name)}에 종목 추가</button>
     </div>`).join('') + '<button type="button" class="btn" data-act="addpart">+ 부위 추가</button>';
 }
-function openExMgr() {
-  renderSettings(); $('settingsView').hidden = false;
-  $('exMgrTitle').scrollIntoView({ block: 'start' });
-}
+function openExMgr() { renderExMgr(); $('exMgrView').hidden = false; }
+function closeExMgr() { $('exMgrView').hidden = true; renderGym(); }
+$('exMgrClose').addEventListener('click', closeExMgr);
+$('exMgrView').addEventListener('click', e => { if (e.target === $('exMgrView')) closeExMgr(); });   // 바깥 누르면 닫기
 // 종목 이름을 바꾸면 지난 기록의 이름도 같이 바꿔요 (그래야 부위별 기록 보기가 맞아요)
 function renameRecords(from, to) {
   for (const x of store.data.workouts) {
@@ -569,7 +568,7 @@ function openAdd(mode) {
 }
 $('partChips').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
-  if (b.dataset.edit) return openExMgr();   // 편집은 설정 화면의 "운동 부위·종목 관리"에서
+  if (b.dataset.edit) return openExMgr();   // 부위·종목 편집 화면 열기
   if (b.dataset.add) return openAdd('part');
   const i = +b.dataset.part;
   gymPart = i; gymEx = '';

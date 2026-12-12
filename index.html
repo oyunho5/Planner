@@ -72,6 +72,17 @@
           <input id="evTime" type="time" aria-label="시간 (선택)">
         </div>
         <div class="cats" id="evCats"></div>
+        <label class="remind">알림
+          <select id="evRemind">
+            <option value="">없음</option>
+            <option value="0" selected>정시</option>
+            <option value="10">10분 전</option>
+            <option value="30">30분 전</option>
+            <option value="60">1시간 전</option>
+            <option value="1440">하루 전</option>
+          </select>
+        </label>
+        <p class="meta">시간을 안 넣으면 그날 오전 9시 기준으로 알려요.</p>
         <button class="btn primary" type="submit">일정 추가</button>
       </form>
     </section>
@@ -142,6 +153,10 @@
       <h3 class="sub">일정 색상 분류 <span class="meta">이름과 색을 바꿀 수 있어요</span></h3>
       <div id="catEdit"></div>
       <button class="btn" type="button" id="catAdd">+ 분류 추가</button>
+      <h3 class="sub">일정 알림</h3>
+      <p class="meta" id="pushStatus"></p>
+      <button class="btn" type="button" id="pushOn">이 기기에서 알림 켜기</button>
+      <button class="btn" type="button" id="pushTest">테스트 알림 보내기</button>
       <h3 class="sub">앱 버전 <span class="meta" id="appVer"></span></h3>
       <button class="btn" type="button" id="refreshBtn">최신 버전으로 새로고침</button>
       <p class="meta note">색, 분류, 운동 종목 설정은 이 기기에만 저장돼요.</p>

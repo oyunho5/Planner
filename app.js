@@ -13,7 +13,7 @@
 // 로그인한 상태면 뒤이어 Supabase(인터넷 서버)에도 저장합니다.
 const KEY = 'planner.v1';
 const KINDS = ['todos', 'workouts', 'study', 'events'];   // Supabase의 표 이름과 같아요
-const APP_VERSION = '2026.12.12-3';   // 고칠 때마다 올려요. 설정 화면에 보여요
+const APP_VERSION = '2026.12.12-4';   // 고칠 때마다 올려요. 설정 화면에 보여요
 const empty = () => ({ todos: [], workouts: [], study: [], events: [], timer: null });
 
 // config.js에 주소와 키가 있으면 Supabase에 연결, 없으면 null (이 기기에만 저장)
@@ -129,6 +129,7 @@ function renderSettings() {
       <input value="${esc(c.name)}" data-cat="name" aria-label="분류 이름">
       <button class="del" type="button" data-catdel="${i}" aria-label="분류 지우기">×</button></div>`).join('');
   $('appVer').textContent = APP_VERSION;
+  renderPush();
 }
 $('settingsBtn').addEventListener('click', () => { renderSettings(); $('settingsView').hidden = false; });
 $('settingsClose').addEventListener('click', () => $('settingsView').hidden = true);
@@ -148,6 +149,43 @@ $('settingsView').addEventListener('click', e => {
 });
 // 설정을 닫을 때 캘린더의 분류 버튼도 새로 그리기
 $('settingsClose').addEventListener('click', () => { if (currentView === 'cal') renderCal(); });
+
+// ---------- 일정 알림 (웹 푸시) ----------
+// 아이폰은 "홈 화면에 추가"한 앱(iOS 16.4 이상)에서만 웹 알림을 받을 수 있어요.
+const pushReady = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+function renderPush() {
+  let msg;
+  if (!pushReady()) msg = '이 화면에서는 알림을 쓸 수 없어요. 아이폰 Safari → 공유 → 홈 화면에 추가 후, 홈 화면 앱에서 켜 주세요.';
+  else if (!db || !user) msg = '로그인해야 알림을 받을 수 있어요.';
+  else if (!cfg.VAPID_PUBLIC_KEY) msg = '서버 알림 설정이 아직 안 됐어요.';
+  else if (Notification.permission === 'granted') msg = '알림이 켜져 있어요. 다른 기기에서도 받으려면 그 기기에서도 켜 주세요.';
+  else if (Notification.permission === 'denied') msg = '알림이 막혀 있어요. 아이폰 설정 → 알림 → 플래너에서 허용해 주세요.';
+  else msg = '아래 버튼을 눌러 알림을 허용해 주세요.';
+  $('pushStatus').textContent = msg;
+}
+// 공개 키(글자)를 브라우저가 원하는 숫자 배열로 바꾸기
+const b64ToBytes = b => { const s = atob((b + '='.repeat((4 - b.length % 4) % 4)).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from(s, c => c.charCodeAt(0)); };
+async function enablePush() {
+  if (!pushReady() || !db || !user || !cfg.VAPID_PUBLIC_KEY) { renderPush(); return toast('지금은 알림을 켤 수 없어요'); }
+  try {
+    const perm = await Notification.requestPermission();
+    if (perm !== 'granted') { renderPush(); return toast('알림이 허용되지 않았어요'); }
+    const reg = await navigator.serviceWorker.ready;
+    const sub = await reg.pushManager.getSubscription()
+      || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToBytes(cfg.VAPID_PUBLIC_KEY) });
+    const j = sub.toJSON();
+    const { error } = await db.from('push_subs').upsert({ endpoint: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth });
+    if (error) { console.error(error); toast('서버에 기기를 등록하지 못했어요'); }
+    else toast('알림을 켰어요');
+  } catch (e) { console.error(e); toast('알림 켜기 실패: ' + e.message); }
+  renderPush();
+}
+$('pushOn').addEventListener('click', enablePush);
+$('pushTest').addEventListener('click', async () => {
+  if (!pushReady() || Notification.permission !== 'granted') return toast('먼저 알림을 켜 주세요');
+  const reg = await navigator.serviceWorker.ready;
+  reg.showNotification('플래너', { body: '알림은 이렇게 와요', icon: 'icon-192.png' });
+});
 
 // 최신 버전 받기: 폰에 저장해 둔 옛 파일을 지우고 다시 불러와요 (기록은 그대로예요)
 async function refreshApp() {
@@ -250,7 +288,7 @@ function renderDay() {
   $('evCats').innerHTML = settings.cats.map(c => `<button type="button" data-cat="${esc(c.name)}" class="${c.name === evCat ? 'on' : ''}"><i style="background:${safeColor(c.color)}"></i>${esc(c.name)}</button>`).join('');
   $('dayDetail').innerHTML = `<h3>${pretty(d)}</h3>
     ${evs.map(x => `<div class="ev" data-id="${esc(x.id)}"><i style="background:${safeColor(x.color)}"></i>
-      <span class="main">${x.time ? `<b>${esc(x.time)}</b> ` : ''}${esc(x.title)} <span class="meta">· ${esc(x.cat || '')}</span></span>
+      <span class="main">${x.time ? `<b>${esc(x.time)}</b> ` : ''}${esc(x.title)} <span class="meta">· ${esc(x.cat || '')}${x.remind != null ? ` · 알림 ${x.remind === 0 ? '정시' : x.remind >= 1440 ? '하루 전' : x.remind >= 60 ? (x.remind / 60) + '시간 전' : x.remind + '분 전'}` : ''}</span></span>
       <button class="del" type="button" aria-label="일정 지우기">×</button></div>`).join('')}
     ${todos.map(x => `<p>${x.done ? '✓' : '○'} ${esc(x.text)}</p>`).join('')}
     ${gym.map(x => `<p><i class="dot w"></i> ${esc(x.name)} ${x.sets}세트 × ${x.reps}회${x.kg ? ` · ${x.kg}kg` : ''}</p>`).join('')}
@@ -264,7 +302,18 @@ $('evCats').addEventListener('click', e => { const b = e.target.closest('[data-c
 $('evForm').addEventListener('submit', e => {
   e.preventDefault();
   const cat = settings.cats.find(c => c.name === evCat) || settings.cats[0];
-  store.add('events', { title: $('evTitle').value.trim(), time: $('evTime').value || null, date: selDay, cat: cat.name, color: cat.color });
+  const time = $('evTime').value || null;
+  const remind = $('evRemind').value === '' ? null : +$('evRemind').value;
+  // 알릴 시각 = 일정 시각(시간 없으면 오전 9시) - 미리 알릴 분
+  let notify_at = null;
+  if (remind !== null) {
+    const [hh, mm] = (time || '09:00').split(':').map(Number);
+    const at = parse(selDay); at.setHours(hh, mm - remind, 0, 0);
+    notify_at = at.toISOString();   // 서버에는 세계 표준시로 저장 (시간대 헷갈림 방지)
+  }
+  // 이미 지난 시각이면 알림은 보내지 않아요
+  const past = !notify_at || new Date(notify_at) < new Date();
+  store.add('events', { title: $('evTitle').value.trim(), time, date: selDay, cat: cat.name, color: cat.color, remind, notify_at, notified: past });
   $('evTitle').value = ''; $('evTime').value = '';
   renderCal(); toast('일정을 추가했어요');
 });

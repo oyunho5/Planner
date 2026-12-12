@@ -151,3 +151,7 @@ main[hidden],.tabs[hidden]{display:none}
 .catrow{display:flex;gap:8px;align-items:center;margin-bottom:8px}
 .catrow input[type=color]{width:44px;flex:none;padding:2px}
 .catrow .del{flex:none}
+
+.remind{display:flex;align-items:center;gap:10px;font-size:14px;color:var(--soft);margin-bottom:4px}
+select{min-height:44px;font:inherit;font-size:16px;padding:0 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink)}
+#evForm .meta{margin:0 0 10px;font-size:13px}

@@ -62,3 +62,20 @@ create table if not exists events (
 alter table events enable row level security;
 create policy "own events" on events for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
 grant select, insert, update, delete on events to authenticated;
+
+-- 5) 일정 알림 (2026-12-12 추가). 이미 1~4를 실행했다면 이 부분만 실행해도 돼요.
+alter table events add column if not exists remind    int;                         -- 몇 분 전에 알릴지 (없으면 알림 없음)
+alter table events add column if not exists notify_at timestamptz;                 -- 실제로 알릴 시각
+alter table events add column if not exists notified  boolean not null default false;
+
+-- 알림을 받을 기기 목록 (아이폰마다 주소가 하나씩 생겨요)
+create table if not exists push_subs (
+  endpoint   text primary key,
+  user_id    uuid not null default auth.uid() references auth.users on delete cascade,
+  p256dh     text not null,
+  auth       text not null,
+  created_at timestamptz not null default now()
+);
+alter table push_subs enable row level security;
+create policy "own subs" on push_subs for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
+grant select, insert, update, delete on push_subs to authenticated;

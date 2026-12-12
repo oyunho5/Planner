@@ -278,3 +278,8 @@ select{min-height:44px;font:inherit;font-size:16px;padding:0 12px;border:1px sol
 .pick button.on{border:2px solid var(--ink);font-weight:700}
 #pickTitle{font-size:20px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ev .catbtn i{width:8px;height:8px;align-self:auto;border-radius:50%}
+
+/* 운동 기록 순서 바꾸기 */
+.ordbtns{display:flex;flex-direction:column;gap:4px;flex:none}
+.ordbtns button{width:32px;height:28px;border:1px solid var(--line);border-radius:8px;background:none;font-size:11px;cursor:pointer;padding:0}
+.ordbtns button:disabled{opacity:.25}

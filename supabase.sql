@@ -90,3 +90,6 @@ alter table workouts add column if not exists detail jsonb;
 -- 8) 할 일 분류(색) (2026-12-12 추가)
 alter table todos add column if not exists cat   text;
 alter table todos add column if not exists color text;
+
+-- 9) 하루 안에서 운동 순서 (2026-12-12 추가)
+alter table workouts add column if not exists ord int;

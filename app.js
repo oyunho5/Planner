@@ -13,7 +13,7 @@
 // 로그인한 상태면 뒤이어 Supabase(인터넷 서버)에도 저장합니다.
 const KEY = 'planner.v1';
 const KINDS = ['todos', 'workouts', 'study', 'events'];   // Supabase의 표 이름과 같아요
-const APP_VERSION = '2026.12.12-25';   // 고칠 때마다 올려요. 설정 화면에 보여요
+const APP_VERSION = '2026.12.12-26';   // 고칠 때마다 올려요. 설정 화면에 보여요
 const empty = () => ({ todos: [], workouts: [], study: [], events: [], timer: null });
 
 // config.js에 주소와 키가 있으면 Supabase에 연결, 없으면 null (이 기기에만 저장)
@@ -475,7 +475,7 @@ function studyDay(st, total) {
         <span class="bar"><i style="width:${Math.round(m / total * 100)}%"></i></span></div>`;
     }).join('')}</div>` : ''}`;
 }
-const gymRecs = (gym, part) => gym.filter(x => partOf(x.name) === part).map(x =>
+const gymRecs = (gym, part) => dayOrder(gym.filter(x => partOf(x.name) === part)).map(x =>
   `<div class="gymday"><p>${recTitle(x)}${x.detail?.length ? '' : ' · ' + setsText(x)}</p>${setsLines(x)}</div>`).join('');
 function gymParts(gym) {
   if (!gym.length) return '';
@@ -640,17 +640,19 @@ function renderGym() {
   $('gymListTitle').textContent = gymMode === 'today' ? `오늘 기록 · ${scope}` : `날짜별 기록 · ${scope}`;
   $('gymAllBtn').textContent = gymAll ? `${part ? part.name : ''}만 보기` : '전체 부위';
   document.querySelectorAll('#gymMode button').forEach(b => b.classList.toggle('on', b.dataset.m === gymMode));
-  const item = x => `
-    <li data-id="${esc(x.id)}"><span class="main">${gymAll ? `<span class="tag">${esc(partOf(x.name))}</span>` : ''}${recTitle(x)}
+  const item = (x, i, arr) => `
+    <li data-id="${esc(x.id)}"><span class="ordbtns">
+        <button type="button" data-mv="-1" ${i === 0 ? 'disabled' : ''} aria-label="위로">▲</button>
+        <button type="button" data-mv="1" ${i === arr.length - 1 ? 'disabled' : ''} aria-label="아래로">▼</button></span><span class="main">${gymAll ? `<span class="tag">${esc(partOf(x.name))}</span>` : ''}${recTitle(x)}
       ${x.detail?.length ? setsLines(x) : `<span class="meta">${setsText(x)}</span>`}</span>
       <button class="del" aria-label="삭제">×</button></li>`;
   if (gymMode === 'today') {
-    const list = all.filter(x => x.date === today());
+    const list = dayOrder(all.filter(x => x.date === today()));
     $('gymList').innerHTML = list.length ? list.map(item).join('') : '<li class="empty">오늘 기록이 없어요. "날짜별"에서 지난 기록을 볼 수 있어요</li>';
   } else {
     const dates = [...new Set(all.map(x => x.date))].sort().reverse().slice(0, 30);
     $('gymList').innerHTML = dates.length ? dates.map(d => `<li class="dayhead">${pretty(d)}${d === today() ? ' · 오늘' : ''}</li>`
-      + all.filter(x => x.date === d).map(item).join('')).join('') : '<li class="empty">아직 기록이 없어요</li>';
+      + dayOrder(all.filter(x => x.date === d)).map(item).join('')).join('') : '<li class="empty">아직 기록이 없어요</li>';
   }
 }
 let gymMode = 'today';
@@ -700,7 +702,30 @@ $('gymForm').addEventListener('submit', e => {
   store.add('workouts', { name: gymEx, sets: detail.length, reps: detail[0].reps, kg: kgs.length ? Math.max(...kgs) : null, detail, date: $('gymDate').value || today() });
   renderGym(); toast(`${gymEx} 기록했어요`);
 });
-$('gymList').addEventListener('click', e => { const li = e.target.closest('li[data-id]'); if (li && e.target.closest('.del')) { store.remove('workouts', li.dataset.id); renderGym(); } });
+$('gymList').addEventListener('click', e => {
+  const li = e.target.closest('li[data-id]'); if (!li) return;
+  if (e.target.closest('.del')) { store.remove('workouts', li.dataset.id); renderGym(); }
+  const mv = e.target.closest('[data-mv]');
+  if (mv) {
+    // 화면에 보이는 바로 위/아래 기록과 자리를 바꿔요
+    const lis = [...li.parentElement.querySelectorAll('li[data-id]')];
+    const other = lis[lis.indexOf(li) + +mv.dataset.mv];
+    if (other) moveWorkout(li.dataset.id, other.dataset.id);
+    renderGym();
+  }
+});
+// ---------- 하루 안에서 운동 순서 ----------
+// 기본은 기록한 순서(먼저 한 운동이 위). ▲▼로 바꾸면 ord(순서 번호)에 저장해요.
+const seq = x => store.data.workouts.length - store.data.workouts.indexOf(x);   // 먼저 기록한 것일수록 작은 수
+const dayOrder = list => [...list].sort((a, b) => (a.ord ?? seq(a) * 1000) - (b.ord ?? seq(b) * 1000) || seq(a) - seq(b));
+function moveWorkout(id, otherId) {
+  const a = store.data.workouts.find(x => x.id === id), b = store.data.workouts.find(x => x.id === otherId);
+  if (!a || !b || a.date !== b.date) return;
+  const day = dayOrder(store.data.workouts.filter(x => x.date === a.date));
+  const ia = day.indexOf(a), ib = day.indexOf(b);
+  [day[ia], day[ib]] = [day[ib], day[ia]];
+  day.forEach((x, i) => { if (x.ord !== i) store.update('workouts', x.id, { ord: i }); });   // 그날 기록 전체에 0,1,2… 번호
+}
 
 // ---------- 3-4) 공부 시간 ----------
 // 타이머는 "시작한 시각"만 저장합니다. 앱을 닫았다 열어도 계속 흘러가요.

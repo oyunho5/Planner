@@ -13,7 +13,7 @@
 // 로그인한 상태면 뒤이어 Supabase(인터넷 서버)에도 저장합니다.
 const KEY = 'planner.v1';
 const KINDS = ['todos', 'workouts', 'study', 'events'];   // Supabase의 표 이름과 같아요
-const APP_VERSION = '2026.12.12-15';   // 고칠 때마다 올려요. 설정 화면에 보여요
+const APP_VERSION = '2026.12.12-16';   // 고칠 때마다 올려요. 설정 화면에 보여요
 const empty = () => ({ todos: [], workouts: [], study: [], events: [], timer: null });
 
 // config.js에 주소와 키가 있으면 Supabase에 연결, 없으면 null (이 기기에만 저장)
@@ -94,7 +94,9 @@ const SKEY = 'planner.settings';
 const defaultParts = () => [
   { name: '가슴', ex: ['벤치프레스', '케이블 플라이', '인클라인 벤치프레스'] },
   { name: '어깨', ex: ['후면 플라이', '밀리터리 프레스', '오버헤드 프레스'] },
-  { name: '등', ex: ['렛풀다운', '풀업', '바벨 로우'] }
+  { name: '등', ex: ['렛풀다운', '풀업', '바벨 로우'] },
+  { name: '복근', ex: ['크런치', '레그 레이즈', '플랭크'] },
+  { name: '하체', ex: ['스쿼트', '레그 프레스', '런지'] }
 ];
 const defaultCats = () => [
   { name: '중요', color: '#e5484d' }, { name: '약속', color: '#3b82f6' },
@@ -102,6 +104,12 @@ const defaultCats = () => [
 ];
 let settings = { theme: 'system', accent: '', head: '', parts: defaultParts(), cats: defaultCats() };
 try { settings = { ...settings, ...JSON.parse(localStorage.getItem(SKEY)) }; } catch (e) {}
+// 예전 설정에 복근·하체 부위가 없으면 한 번만 넣어 줘요 (지운 뒤 다시 생기지 않게 표시)
+if (!settings.partsV2) {
+  for (const p of defaultParts().slice(3)) if (!settings.parts.some(q => q.name === p.name)) settings.parts.push(p);
+  settings.partsV2 = true;
+  try { localStorage.setItem(SKEY, JSON.stringify(settings)); } catch (e) {}
+}
 function saveSettings() { try { localStorage.setItem(SKEY, JSON.stringify(settings)); } catch (e) {} }
 
 // 배경색이 밝으면 글자는 검정, 어두우면 흰색 (읽기 쉽게)
@@ -367,10 +375,24 @@ function renderDay() {
       <span class="main">${x.time ? `<b>${esc(x.time)}</b> ` : ''}${esc(x.title)} <span class="meta">· ${esc(x.cat || '')}${x.remind === -1 && x.notify_at ? ` · 알림 ${atLabel(x.notify_at)}` : x.remind != null ? ` · 알림 ${x.remind === 0 ? '정시' : x.remind >= 1440 ? '하루 전' : x.remind >= 60 ? (x.remind / 60) + '시간 전' : x.remind + '분 전'}` : ''}</span></span>
       <button class="del" type="button" aria-label="일정 지우기">×</button></div>`).join('')}
     ${todos.map(x => `<p>${x.done ? '✓' : '○'} ${esc(x.text)}</p>`).join('')}
-    ${gym.map(x => `<div class="gymday"><p><i class="dot w"></i> ${recTitle(x)}${x.detail?.length ? '' : ' · ' + setsText(x)}</p>${setsLines(x)}</div>`).join('')}
+    ${gymParts(gym)}
     ${total ? `<p><i class="dot s"></i> 공부 ${mins(total)}</p>` : ''}
     ${!evs.length && !todos.length && !gym.length && !total ? '<p class="meta">기록이 없어요</p>' : ''}`;
 }
+// 캘린더의 운동: 부위 이름만 버튼으로 보여주고, 누르면 그 부위의 종목과 세트가 펼쳐져요
+let calOpenPart = '';
+function gymParts(gym) {
+  if (!gym.length) return '';
+  const order = settings.parts.map(p => p.name);
+  const parts = [...new Set(gym.map(x => partOf(x.name)))].sort((a, b) => (order.indexOf(a) + 1 || 99) - (order.indexOf(b) + 1 || 99));
+  return `<div class="gymparts"><i class="dot w"></i><span class="meta">운동</span>
+      ${parts.map(p => `<button type="button" data-gp="${esc(p)}" class="${p === calOpenPart ? 'on' : ''}">${esc(p)}</button>`).join('')}</div>
+    ${parts.includes(calOpenPart) ? gym.filter(x => partOf(x.name) === calOpenPart).map(x =>
+      `<div class="gymday"><p>${recTitle(x)}${x.detail?.length ? '' : ' · ' + setsText(x)}</p>${setsLines(x)}</div>`).join('') : ''}`;
+}
+$('dayDetail').addEventListener('click', e => {
+  const b = e.target.closest('[data-gp]'); if (b) { calOpenPart = calOpenPart === b.dataset.gp ? '' : b.dataset.gp; renderDay(); }
+});
 // 색 값이 '#' + 16진수 6자리일 때만 써요 (이상한 값이 화면을 망가뜨리지 않게)
 const safeColor = c => /^#[0-9a-f]{6}$/i.test(c) ? c : '#8a8a8a';
 let evCat = '';
@@ -476,6 +498,10 @@ function setsLines(x) {
   if (!Array.isArray(x.detail) || !x.detail.length) return '';
   const one = d => `${d.kg != null ? d.kg + 'kg' : '맨몸'}×${d.reps}`;
   const short = n => esc(n.length > 6 ? n.slice(0, 6) + '…' : n);   // 줄이 길어지지 않게 이름 줄이기
+  // 모든 세트의 무게·횟수가 같고 드롭·슈퍼세트가 없으면 한 줄로: "60kg×10 · 총 4세트"
+  const d0 = x.detail[0];
+  if (x.detail.every(d => d.kg === d0.kg && d.reps === d0.reps && !d.drops?.length && !d.sup))
+    return `<ol class="setlines"><li><span>${esc(one(d0))} · <strong>총 ${x.detail.length}세트</strong></span></li></ol>`;
   return `<ol class="setlines">${x.detail.map((d, i) => `<li><b>${i + 1}세트</b><span>${d.sup ? short(x.name) + ' ' : ''}${[d, ...(d.drops || [])].map(one).map(esc).join(' → ')}${d.drops?.length ? ' <em>드롭</em>' : ''}${d.sup ? `<br>+ ${short(d.sup.name)} ${esc(one(d.sup))}` : ''}</span></li>`).join('')}</ol>`;
 }
 function setsText(x) {

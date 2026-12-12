@@ -206,7 +206,7 @@ select{min-height:44px;font:inherit;font-size:16px;padding:0 12px;border:1px sol
 .setlines b{flex:none;width:3.2em;font-weight:600;color:var(--soft)}
 .setlines em{font-style:normal;font-size:11px;border:1px solid var(--line);border-radius:6px;padding:0 5px;margin-left:4px;color:var(--soft)}
 .gymday p{margin:4px 0 0}
-.gymday .setlines{margin-left:12px}
+.gymday .setlines{margin-left:0}
 
 .superpick select{width:100%;font-size:15px}
 .suprow{padding-left:14px;grid-template-columns:28px minmax(0,1fr) minmax(0,1fr) 52px 0}
@@ -233,3 +233,10 @@ select{min-height:44px;font:inherit;font-size:16px;padding:0 12px;border:1px sol
 .sedit .meta{margin:0;font-size:13px}
 .rnform{margin-top:6px}
 .rnform input{flex:1 1 140px}
+
+/* 캘린더: 운동 부위 버튼 */
+.gymparts{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:8px 0 4px}
+.gymparts .meta{margin:0 4px 0 0;font-size:14px}
+.gymparts button{min-height:36px;padding:0 14px;border-radius:999px;border:1px solid var(--line);background:none;font-size:14px;font-weight:600;cursor:pointer}
+.gymparts button.on{background:var(--acc);color:var(--on-acc);border-color:var(--acc)}
+.gymday{margin-left:12px;padding:4px 0 4px 10px;border-left:2px solid var(--line)}

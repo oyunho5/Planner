@@ -21,7 +21,7 @@
   <header class="top">
     <p class="today" id="today"></p>
     <h1 id="viewTitle">할 일</h1>
-    <button class="logout" id="logoutBtn" type="button" hidden>로그아웃</button>
+    <button class="gear" id="settingsBtn" type="button">설정</button>
   </header>
 
   <!-- 로그인 화면. Supabase가 설정되어 있고 로그인 안 했을 때만 보입니다 -->
@@ -67,13 +67,16 @@
       <div class="card" id="dayDetail"></div>
     </section>
 
-    <!-- 3) 운동 -->
+    <!-- 3) 운동: 부위 고르기 → 종목 고르기 → 세트/횟수/무게 입력 -->
     <section class="view" id="view-gym" hidden>
+      <div class="chips" id="partChips"></div>
+      <div class="chips wrap" id="exChips"></div>
+      <form class="row add" id="addForm" hidden>
+        <input id="addInput" autocomplete="off" required>
+        <button class="btn primary" type="submit">추가</button>
+      </form>
       <form class="card" id="gymForm">
-        <div class="row">
-          <input id="gymName" placeholder="운동 종목 (예: 벤치프레스)" list="gymNames" autocomplete="off" required>
-          <datalist id="gymNames"></datalist>
-        </div>
+        <p class="picked" id="gymPicked">위에서 종목을 골라 주세요</p>
         <div class="row three">
           <label>세트<input id="gymSets" type="number" inputmode="numeric" min="1" value="3" required></label>
           <label>횟수<input id="gymReps" type="number" inputmode="numeric" min="1" value="10" required></label>
@@ -84,7 +87,8 @@
           <button class="btn primary" type="submit">기록</button>
         </div>
       </form>
-      <h3 class="sub">최근 기록</h3>
+      <div class="subrow"><h3 class="sub" id="gymListTitle">최근 기록</h3>
+        <button class="link" type="button" id="gymAllBtn">전체 보기</button></div>
       <ul class="list" id="gymList"></ul>
     </section>
 
@@ -105,6 +109,26 @@
       <ul class="list" id="studyList"></ul>
     </section>
   </main>
+
+  <!-- 설정 화면 (오른쪽 위 "설정" 버튼) -->
+  <section class="sheet" id="settingsView" hidden>
+    <div class="sheet-in">
+      <div class="subrow"><h2>설정</h2><button class="btn" type="button" id="settingsClose">닫기</button></div>
+      <h3 class="sub">화면 모드</h3>
+      <div class="chips" id="themeChips">
+        <button type="button" data-t="system">아이폰 설정 따라가기</button>
+        <button type="button" data-t="light">밝게</button>
+        <button type="button" data-t="dark">어둡게</button>
+      </div>
+      <h3 class="sub">포인트 색 <span class="meta">버튼, 선택된 탭, 완료 표시</span></h3>
+      <div class="swatches" id="accSw"></div>
+      <h3 class="sub">머리띠 색 <span class="meta">맨 위 제목 부분</span></h3>
+      <div class="swatches" id="headSw"></div>
+      <button class="btn" type="button" id="resetColors">흑백 기본값으로 되돌리기</button>
+      <p class="meta note">색 설정은 이 기기에만 저장돼요.</p>
+      <button class="btn big" type="button" id="logoutBtn" hidden>로그아웃</button>
+    </div>
+  </section>
 
   <!-- 아래쪽 탭 메뉴 -->
   <nav class="tabs" id="tabs">

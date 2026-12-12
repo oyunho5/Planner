@@ -84,6 +84,55 @@ const mins = m => m >= 60 ? `${Math.floor(m / 60)}시간 ${m % 60 ? (m % 60) + '
 let toastTimer;
 function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 1600); }
 
+// ---------- 설정 (색상, 운동 부위/종목) ----------
+// 이 기기(localStorage)에만 저장돼요.
+const SKEY = 'planner.settings';
+const defaultParts = () => [
+  { name: '가슴', ex: ['벤치프레스', '케이블 플라이', '인클라인 벤치프레스'] },
+  { name: '어깨', ex: ['후면 플라이', '밀리터리 프레스', '오버헤드 프레스'] },
+  { name: '등', ex: ['렛풀다운', '풀업', '바벨 로우'] }
+];
+let settings = { theme: 'system', accent: '', head: '', parts: defaultParts() };
+try { settings = { ...settings, ...JSON.parse(localStorage.getItem(SKEY)) }; } catch (e) {}
+function saveSettings() { try { localStorage.setItem(SKEY, JSON.stringify(settings)); } catch (e) {} }
+
+// 배경색이 밝으면 글자는 검정, 어두우면 흰색 (읽기 쉽게)
+const textOn = hex => { const n = parseInt(hex.slice(1), 16); const l = 0.299 * (n >> 16) + 0.587 * (n >> 8 & 255) + 0.114 * (n & 255); return l > 150 ? '#000000' : '#ffffff'; };
+function applyTheme() {
+  const r = document.documentElement;
+  if (settings.theme === 'system') delete r.dataset.theme; else r.dataset.theme = settings.theme;
+  // 빈 값이면 CSS 기본값(흑백)을 씁니다
+  r.style.setProperty('--acc', settings.accent || 'var(--ink)');
+  r.style.setProperty('--on-acc', settings.accent ? textOn(settings.accent) : 'var(--bg)');
+  r.style.setProperty('--head', settings.head || '#000000');
+  r.style.setProperty('--on-head', settings.head ? textOn(settings.head) : '#ffffff');
+  document.querySelector('meta[name=theme-color]').content = settings.head || '#000000';
+}
+const COLORS = ['', '#ffffff', '#6b6b6b', '#e5484d', '#ff8a3d', '#f5c400', '#2f9e66', '#3b82f6', '#7c5cff', '#ec4899'];
+function renderSettings() {
+  document.querySelectorAll('#themeChips button').forEach(b => b.classList.toggle('on', b.dataset.t === settings.theme));
+  const sw = (key, label) => COLORS.map(c => `<button type="button" data-k="${key}" data-c="${c}" class="${settings[key] === c ? 'on' : ''}"
+      style="background:${c || (key === 'head' ? '#000' : 'linear-gradient(135deg,#000 50%,#fff 50%)')}" aria-label="${c || '기본 흑백'}"></button>`).join('')
+    + `<label>직접<input type="color" data-k="${key}" value="${settings[key] || '#000000'}" aria-label="${label} 직접 고르기"></label>`;
+  $('accSw').innerHTML = sw('accent', '포인트 색');
+  $('headSw').innerHTML = sw('head', '머리띠 색');
+}
+$('settingsBtn').addEventListener('click', () => { renderSettings(); $('settingsView').hidden = false; });
+$('settingsClose').addEventListener('click', () => $('settingsView').hidden = true);
+$('settingsView').addEventListener('click', e => {
+  if (e.target === $('settingsView')) return $('settingsView').hidden = true;   // 바깥 어두운 부분 누르면 닫기
+  const t = e.target.closest('[data-t]'); if (t) settings.theme = t.dataset.t;
+  const c = e.target.closest('button[data-c]'); if (c) settings[c.dataset.k] = c.dataset.c;
+  if (e.target.id === 'resetColors') { settings.accent = ''; settings.head = ''; }
+  if (t || c || e.target.id === 'resetColors') { saveSettings(); applyTheme(); renderSettings(); }
+});
+$('settingsView').addEventListener('input', e => {
+  if (e.target.type !== 'color') return;
+  settings[e.target.dataset.k] = e.target.value; saveSettings(); applyTheme();
+  document.querySelectorAll(`button[data-k="${e.target.dataset.k}"]`).forEach(b => b.classList.remove('on'));
+});
+applyTheme();
+
 // ---------- 화면 전환 (아래 탭) ----------
 const titles = { todo: '할 일', cal: '캘린더', gym: '운동', study: '공부 시간' };
 function showView(v) {
@@ -170,18 +219,82 @@ $('prevMonth').addEventListener('click', () => { calMonth.setMonth(calMonth.getM
 $('nextMonth').addEventListener('click', () => { calMonth.setMonth(calMonth.getMonth() + 1); renderCal(); });
 
 // ---------- 3-3) 운동 ----------
+// 부위(가슴/어깨/등...)와 그 안의 종목 목록은 설정(settings.parts)에 들어 있어요.
+let gymPart = 0;        // 지금 고른 부위 (settings.parts 안의 순서 번호)
+let gymEx = '';         // 지금 고른 종목 이름
+let gymEdit = false;    // 편집 모드: 종목/부위 지우기
+let gymAll = false;     // 기록 목록: true면 전체, false면 고른 부위만
+let addMode = '';       // 'ex' = 종목 추가 중, 'part' = 부위 추가 중
+const partOf = name => (settings.parts.find(p => p.ex.includes(name)) || {}).name || '기타';
+
 function renderGym() {
-  const list = store.data.workouts.slice(0, 50);
-  $('gymNames').innerHTML = [...new Set(store.data.workouts.map(x => x.name))].map(n => `<option value="${esc(n)}">`).join('');
+  const parts = settings.parts;
+  if (gymPart >= parts.length) gymPart = 0;
+  const part = parts[gymPart];
+  $('partChips').innerHTML = parts.map((p, i) =>
+    `<button type="button" data-part="${i}" class="${i === gymPart ? 'on' : ''} ${gymEdit ? 'x' : ''}">${esc(p.name)}</button>`).join('')
+    + `<button type="button" class="add-chip" data-add="part">+ 부위</button>`
+    + `<button type="button" class="${gymEdit ? 'on' : ''}" data-edit="1">${gymEdit ? '편집 끝' : '편집'}</button>`;
+  $('exChips').innerHTML = part ? part.ex.map(n =>
+    `<button type="button" data-ex="${esc(n)}" class="${n === gymEx ? 'on' : ''} ${gymEdit ? 'x' : ''}">${esc(n)}</button>`).join('')
+    + `<button type="button" class="add-chip" data-add="ex">+ 종목</button>` : '';
+  $('gymPicked').innerHTML = gymEx ? `${esc(gymEx)} <span class="meta">· ${esc(partOf(gymEx))}</span>` : '<span class="meta">위에서 종목을 골라 주세요</span>';
+  const list = store.data.workouts.filter(x => gymAll || !part || partOf(x.name) === part.name).slice(0, 50);
+  $('gymListTitle').textContent = gymAll || !part ? '최근 기록 · 전체' : `최근 기록 · ${part.name}`;
+  $('gymAllBtn').textContent = gymAll ? `${part ? part.name : ''}만 보기` : '전체 보기';
   $('gymList').innerHTML = list.length ? list.map(x => `
-    <li data-id="${esc(x.id)}"><span class="main">${esc(x.name)}
+    <li data-id="${esc(x.id)}"><span class="main">${gymAll ? `<span class="tag">${esc(partOf(x.name))}</span>` : ''}${esc(x.name)}
       <span class="meta">${pretty(x.date)} · ${x.sets}세트 × ${x.reps}회${x.kg ? ` · ${x.kg}kg` : ''}</span></span>
-      <button class="del" aria-label="삭제">×</button></li>`).join('') : '<li class="empty">첫 운동을 기록해 보세요</li>';
+      <button class="del" aria-label="삭제">×</button></li>`).join('') : '<li class="empty">아직 기록이 없어요</li>';
 }
+function openAdd(mode) {
+  addMode = mode;
+  $('addForm').hidden = false;
+  $('addInput').placeholder = mode === 'part' ? '새 부위 이름 (예: 하체)' : `${settings.parts[gymPart].name}에 넣을 종목 이름`;
+  $('addInput').value = ''; $('addInput').focus();
+}
+$('partChips').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.edit) { gymEdit = !gymEdit; $('addForm').hidden = true; return renderGym(); }
+  if (b.dataset.add) return openAdd('part');
+  const i = +b.dataset.part;
+  if (gymEdit) {
+    if (settings.parts.length === 1) return toast('부위는 하나 이상 있어야 해요');
+    const p = settings.parts.splice(i, 1)[0]; saveSettings(); toast(`${p.name} 부위를 지웠어요`);
+    gymPart = 0;
+  } else { gymPart = i; gymEx = ''; }
+  renderGym();
+});
+$('exChips').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.add) return openAdd('ex');
+  const n = b.dataset.ex;
+  if (gymEdit) {
+    const ex = settings.parts[gymPart].ex; ex.splice(ex.indexOf(n), 1); saveSettings();
+    if (gymEx === n) gymEx = '';
+    toast(`${n} 지웠어요 (지난 기록은 남아 있어요)`);
+  } else gymEx = n;
+  renderGym();
+});
+$('addForm').addEventListener('submit', e => {
+  e.preventDefault();
+  const name = $('addInput').value.trim(); if (!name) return;
+  if (addMode === 'part') {
+    if (settings.parts.some(p => p.name === name)) return toast('이미 있는 부위예요');
+    settings.parts.push({ name, ex: [] }); gymPart = settings.parts.length - 1; gymEx = '';
+  } else {
+    const ex = settings.parts[gymPart].ex;
+    if (ex.includes(name)) return toast('이미 있는 종목이에요');
+    ex.push(name); gymEx = name;
+  }
+  saveSettings(); $('addForm').hidden = true; renderGym(); toast('추가했어요');
+});
+$('gymAllBtn').addEventListener('click', () => { gymAll = !gymAll; renderGym(); });
 $('gymForm').addEventListener('submit', e => {
   e.preventDefault();
-  store.add('workouts', { name: $('gymName').value.trim(), sets: +$('gymSets').value, reps: +$('gymReps').value, kg: $('gymKg').value ? +$('gymKg').value : null, date: $('gymDate').value || today() });
-  $('gymName').value = ''; renderGym(); toast('운동을 기록했어요');
+  if (!gymEx) return toast('먼저 위에서 종목을 골라 주세요');
+  store.add('workouts', { name: gymEx, sets: +$('gymSets').value, reps: +$('gymReps').value, kg: $('gymKg').value ? +$('gymKg').value : null, date: $('gymDate').value || today() });
+  renderGym(); toast(`${gymEx} 기록했어요`);
 });
 $('gymList').addEventListener('click', e => { const li = e.target.closest('li[data-id]'); if (li && e.target.closest('.del')) { store.remove('workouts', li.dataset.id); renderGym(); } });
 
@@ -271,6 +384,7 @@ if (!db) {
   $('logoutBtn').addEventListener('click', async () => {
     await db.auth.signOut();
     store.data = empty(); store.save();   // 이 기기에 남은 기록 지우기 (서버에는 그대로 있어요)
+    $('settingsView').hidden = true;
   });
   // 로그인 상태가 바뀔 때마다 (앱 시작, 로그인, 로그아웃) 실행됩니다
   db.auth.onAuthStateChange((event, session) => {

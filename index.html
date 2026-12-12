@@ -128,8 +128,9 @@
         <button class="btn primary big" id="timerBtn" type="button">공부 시작</button>
       </div>
       <form class="card" id="studyForm">
-        <p class="step">직접 추가 · 날짜와 시작·끝 시각</p>
+        <p class="step">직접 추가 · 공부 이름, 날짜, 시작·끝 시각</p>
         <div class="row">
+          <input id="manualSubject" placeholder="공부 이름 (예: 자료구조)" list="subjects" autocomplete="off" required>
           <input id="studyDate" type="date" aria-label="날짜">
         </div>
         <div class="row three">

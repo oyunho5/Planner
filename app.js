@@ -13,7 +13,7 @@
 // 로그인한 상태면 뒤이어 Supabase(인터넷 서버)에도 저장합니다.
 const KEY = 'planner.v1';
 const KINDS = ['todos', 'workouts', 'study', 'events'];   // Supabase의 표 이름과 같아요
-const APP_VERSION = '2026.12.12-7';   // 고칠 때마다 올려요. 설정 화면에 보여요
+const APP_VERSION = '2026.12.12-8';   // 고칠 때마다 올려요. 설정 화면에 보여요
 const empty = () => ({ todos: [], workouts: [], study: [], events: [], timer: null });
 
 // config.js에 주소와 키가 있으면 Supabase에 연결, 없으면 null (이 기기에만 저장)
@@ -459,7 +459,8 @@ function manualRange() {
 $('studyForm').addEventListener('submit', e => {
   e.preventDefault();
   const r = manualRange(); if (!r) return toast('시작과 끝 시각을 골라 주세요');
-  store.add('study', { minutes: r.minutes, subject: $('studySubject').value.trim(), date: r.date, start_at: r.st.toISOString(), end_at: r.en.toISOString() });
+  const subject = $('manualSubject').value.trim(); if (!subject) return toast('공부 이름을 적어 주세요');
+  store.add('study', { minutes: r.minutes, subject, date: r.date, start_at: r.st.toISOString(), end_at: r.en.toISOString() });
   $('studyStart').value = ''; $('studyEnd').value = ''; $('studyCalc').textContent = '시작과 끝을 고르면 공부 시간이 계산돼요.';
   renderStudy(); toast(`${mins(r.minutes)} 추가했어요`);
 });

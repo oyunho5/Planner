@@ -13,7 +13,7 @@
 // 로그인한 상태면 뒤이어 Supabase(인터넷 서버)에도 저장합니다.
 const KEY = 'planner.v1';
 const KINDS = ['todos', 'workouts', 'study', 'events'];   // Supabase의 표 이름과 같아요
-const APP_VERSION = '2026.12.12-6';   // 고칠 때마다 올려요. 설정 화면에 보여요
+const APP_VERSION = '2026.12.12-7';   // 고칠 때마다 올려요. 설정 화면에 보여요
 const empty = () => ({ todos: [], workouts: [], study: [], events: [], timer: null });
 
 // config.js에 주소와 키가 있으면 Supabase에 연결, 없으면 null (이 기기에만 저장)
@@ -442,17 +442,26 @@ $('timerBtn').addEventListener('click', () => {
   }
   syncTimerUI(); renderStudy();
 });
+// 직접 추가: 날짜 + 시작 시각 + 끝 시각 → 공부한 분은 자동 계산
+// 끝이 시작보다 이르면 자정을 넘긴 걸로 봐요 (예: 23:00 → 01:00 = 2시간)
+function manualRange() {
+  const date = $('studyDate').value || today(), a = $('studyStart').value, b = $('studyEnd').value;
+  if (!a || !b) return null;
+  const st = parse(date); const [ah, am] = a.split(':').map(Number); st.setHours(ah, am, 0, 0);
+  const en = parse(date); const [bh, bm] = b.split(':').map(Number); en.setHours(bh, bm, 0, 0);
+  if (en <= st) en.setDate(en.getDate() + 1);
+  return { date, st, en, minutes: Math.round((en - st) / 60000) };
+}
+['studyStart', 'studyEnd', 'studyDate'].forEach(id => $(id).addEventListener('input', () => {
+  const r = manualRange();
+  $('studyCalc').textContent = r ? `공부 시간: ${mins(r.minutes)}${r.en.getDate() !== r.st.getDate() ? ' (다음 날까지)' : ''}` : '시작과 끝을 고르면 공부 시간이 계산돼요.';
+}));
 $('studyForm').addEventListener('submit', e => {
   e.preventDefault();
-  const minutes = +$('manualMin').value, date = $('studyDate').value || today();
-  let start_at = null, end_at = null;
-  if ($('studyStart').value) {   // 시작 시각을 넣었으면 끝 시각 = 시작 + 공부한 분
-    const [hh, mm] = $('studyStart').value.split(':').map(Number);
-    const st = parse(date); st.setHours(hh, mm, 0, 0);
-    start_at = st.toISOString(); end_at = new Date(st.getTime() + minutes * 60000).toISOString();
-  }
-  store.add('study', { minutes, subject: $('studySubject').value.trim(), date, start_at, end_at });
-  $('manualMin').value = ''; $('studyStart').value = ''; renderStudy(); toast('추가했어요');
+  const r = manualRange(); if (!r) return toast('시작과 끝 시각을 골라 주세요');
+  store.add('study', { minutes: r.minutes, subject: $('studySubject').value.trim(), date: r.date, start_at: r.st.toISOString(), end_at: r.en.toISOString() });
+  $('studyStart').value = ''; $('studyEnd').value = ''; $('studyCalc').textContent = '시작과 끝을 고르면 공부 시간이 계산돼요.';
+  renderStudy(); toast(`${mins(r.minutes)} 추가했어요`);
 });
 // 목록: 머리줄을 누르면 펼치기/접기, 안쪽 × 는 그 한 번의 기록만 지우기
 let openGroup = '';

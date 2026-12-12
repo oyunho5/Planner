@@ -127,11 +127,17 @@
         <p class="clock" id="clock">00:00:00</p>
         <button class="btn primary big" id="timerBtn" type="button">공부 시작</button>
       </div>
-      <form class="row add" id="studyForm">
-        <input id="manualMin" type="number" inputmode="numeric" min="1" placeholder="직접 입력 (분)" required>
-        <input id="studyDate" type="date" aria-label="날짜">
-        <label class="tlabel">시작 시각(선택)<input id="studyStart" type="time"></label>
-        <button class="btn" type="submit">추가</button>
+      <form class="card" id="studyForm">
+        <p class="step">직접 추가 · 날짜와 시작·끝 시각</p>
+        <div class="row">
+          <input id="studyDate" type="date" aria-label="날짜">
+        </div>
+        <div class="row three">
+          <label>시작<input id="studyStart" type="time" required></label>
+          <label>끝<input id="studyEnd" type="time" required></label>
+        </div>
+        <p class="meta" id="studyCalc">시작과 끝을 고르면 공부 시간이 계산돼요.</p>
+        <button class="btn primary" type="submit">추가</button>
       </form>
       <div class="stats" id="studyStats"></div>
       <ul class="list" id="studyList"></ul>

@@ -159,8 +159,6 @@ select{min-height:44px;font:inherit;font-size:16px;padding:0 12px;border:1px sol
 #evAt[hidden]{display:none}
 
 /* 공부: 같은 날·같은 과목 묶음과 24시간 타임라인 */
-.tlabel{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--soft);flex:1 1 100%}
-.tlabel input{flex:1}
 .grp{flex-direction:column;align-items:stretch!important}
 .grp-head{display:flex;align-items:center;gap:10px;background:none;border:0;padding:0;text-align:left;width:100%;cursor:pointer;min-height:44px}
 .grp-head .main{flex:1}
@@ -176,3 +174,5 @@ select{min-height:44px;font:inherit;font-size:16px;padding:0 12px;border:1px sol
 .sess .main{flex:1}
 .sess .del{width:36px;height:36px}
 @media(prefers-reduced-motion:reduce){.grp-head .chev{transition:none}}
+#studyForm .meta{margin:0 0 10px}
+#studyForm .btn{width:100%}

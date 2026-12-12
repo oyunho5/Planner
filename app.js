@@ -13,7 +13,7 @@
 // 로그인한 상태면 뒤이어 Supabase(인터넷 서버)에도 저장합니다.
 const KEY = 'planner.v1';
 const KINDS = ['todos', 'workouts', 'study', 'events'];   // Supabase의 표 이름과 같아요
-const APP_VERSION = '2026.12.12-20';   // 고칠 때마다 올려요. 설정 화면에 보여요
+const APP_VERSION = '2026.12.12-21';   // 고칠 때마다 올려요. 설정 화면에 보여요
 const empty = () => ({ todos: [], workouts: [], study: [], events: [], timer: null });
 
 // config.js에 주소와 키가 있으면 Supabase에 연결, 없으면 null (이 기기에만 저장)
@@ -681,6 +681,8 @@ $('studyForm').addEventListener('submit', e => {
   $('studyStart').value = ''; $('studyEnd').value = ''; $('studyCalc').textContent = '시작과 끝을 고르면 공부 시간이 계산돼요.';
   renderStudy(); toast(`${mins(r.minutes)} 추가했어요`);
 });
+let studyMode = 'today';
+$('studyMode').addEventListener('click', e => { const b = e.target.closest('[data-m]'); if (b) { studyMode = b.dataset.m; renderStudy(); } });
 // 목록: 머리줄을 누르면 펼치기/접기, 안쪽 × 는 그 한 번의 기록만 지우기
 let openGroup = '';
 // 기록 고치기: "수정"을 누르면 그 줄이 입력칸으로 바뀌어요 (공부 이름, 날짜, 시작·끝 시각)
@@ -793,13 +795,16 @@ function renderStudy() {
     g.items.push(x);
   }
   groups.sort((a, b) => b.date.localeCompare(a.date));
-  $('studyList').innerHTML = groups.length ? groups.slice(0, 40).map(g => {
+  // 기본은 오늘 것만, "날짜별"이면 최근 30일을 날짜 제목 아래로 묶어서
+  document.querySelectorAll('#studyMode button').forEach(b => b.classList.toggle('on', b.dataset.m === studyMode));
+  const dates = studyMode === 'today' ? [t] : [...new Set(groups.map(g => g.date))].slice(0, 30);
+  const grpHtml = g => {
     const total = g.items.reduce((a, x) => a + x.minutes, 0);
     const open = g.key === openGroup;
     const sess = [...g.items].sort((a, b) => (a.start_at || 'z') < (b.start_at || 'z') ? -1 : 1);   // 시각 순, 시각 없는 건 맨 뒤
     return `<li class="grp ${open ? 'open' : ''}" data-key="${esc(g.key)}">
       <button class="grp-head" type="button" aria-expanded="${open}"><span class="main">${esc(g.subject)}
-        <span class="meta">${pretty(g.date)} · ${g.items.length}번</span></span>
+        <span class="meta">${g.items.length}번</span></span>
         <span class="tot">${mins(total)}</span><span class="chev">›</span></button>
       ${open ? `<div class="detail">${timeline(g.date, g.items)}
         ${sess.map(x => x.id === editId ? editForm(x) : `<div class="sess" data-id="${esc(x.id)}"><span class="main">${x.start_at ? `${hm(x.start_at)} – ${hm(x.end_at)}` : '<span class="meta">시각 기록 없음</span>'}</span>
@@ -808,7 +813,14 @@ function renderStudy() {
           ? `<form class="row rnform" data-key="${esc(g.key)}"><input name="to" value="${esc(g.subject)}" list="subjects" required><button class="btn primary" type="submit">바꾸기</button><button class="btn" type="button" data-cancel="1">취소</button></form>`
           : `<button class="link" type="button" data-rename="1">이 날 "${esc(g.subject)}" 이름 한꺼번에 바꾸기</button>`}</div>` : ''}
     </li>`;
-  }).join('') : '<li class="empty">타이머를 켜거나 직접 입력해 보세요</li>';
+  };
+  const html = dates.map(d => {
+    const gs = groups.filter(g => g.date === d); if (!gs.length) return '';
+    return (studyMode === 'days' ? `<li class="dayhead">${pretty(d)}${d === t ? ' · 오늘' : ''}</li>` : '') + gs.map(grpHtml).join('');
+  }).join('');
+  $('studyList').innerHTML = html || (studyMode === 'today' && groups.length
+    ? '<li class="empty">오늘 기록이 없어요. "날짜별"에서 지난 기록을 볼 수 있어요</li>'
+    : '<li class="empty">타이머를 켜거나 직접 입력해 보세요</li>');
   syncTimerUI();
 }
 

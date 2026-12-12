@@ -13,7 +13,7 @@
 // 로그인한 상태면 뒤이어 Supabase(인터넷 서버)에도 저장합니다.
 const KEY = 'planner.v1';
 const KINDS = ['todos', 'workouts', 'study', 'events'];   // Supabase의 표 이름과 같아요
-const APP_VERSION = '2026.12.12-9';   // 고칠 때마다 올려요. 설정 화면에 보여요
+const APP_VERSION = '2026.12.12-10';   // 고칠 때마다 올려요. 설정 화면에 보여요
 const empty = () => ({ todos: [], workouts: [], study: [], events: [], timer: null });
 
 // config.js에 주소와 키가 있으면 Supabase에 연결, 없으면 null (이 기기에만 저장)
@@ -291,7 +291,7 @@ function renderDay() {
       <span class="main">${x.time ? `<b>${esc(x.time)}</b> ` : ''}${esc(x.title)} <span class="meta">· ${esc(x.cat || '')}${x.remind === -1 && x.notify_at ? ` · 알림 ${atLabel(x.notify_at)}` : x.remind != null ? ` · 알림 ${x.remind === 0 ? '정시' : x.remind >= 1440 ? '하루 전' : x.remind >= 60 ? (x.remind / 60) + '시간 전' : x.remind + '분 전'}` : ''}</span></span>
       <button class="del" type="button" aria-label="일정 지우기">×</button></div>`).join('')}
     ${todos.map(x => `<p>${x.done ? '✓' : '○'} ${esc(x.text)}</p>`).join('')}
-    ${gym.map(x => `<p><i class="dot w"></i> ${esc(x.name)} ${x.sets}세트 × ${x.reps}회${x.kg ? ` · ${x.kg}kg` : ''}</p>`).join('')}
+    ${gym.map(x => `<p><i class="dot w"></i> ${esc(x.name)} · ${setsText(x)}</p>`).join('')}
     ${total ? `<p><i class="dot s"></i> 공부 ${mins(total)}</p>` : ''}
     ${!evs.length && !todos.length && !gym.length && !total ? '<p class="meta">기록이 없어요</p>' : ''}`;
 }
@@ -337,6 +337,28 @@ $('prevMonth').addEventListener('click', () => { calMonth.setMonth(calMonth.getM
 $('nextMonth').addEventListener('click', () => { calMonth.setMonth(calMonth.getMonth() + 1); renderCal(); });
 
 // ---------- 3-3) 운동 ----------
+// 세트 입력 줄: 무게와 횟수를 세트마다 따로. 처음엔 3세트, "+ 세트 추가"는 바로 위 세트 값을 복사해요.
+let setDraft = [{ kg: '', reps: 10 }, { kg: '', reps: 10 }, { kg: '', reps: 10 }];
+function renderSets() {
+  $('setRows').innerHTML = setDraft.map((d, i) => `<div class="setrow" data-i="${i}">
+      <span class="setno">${i + 1}</span>
+      <input type="number" inputmode="decimal" min="0" step="0.5" placeholder="맨몸" value="${esc(d.kg)}" data-f="kg" aria-label="${i + 1}세트 무게">
+      <input type="number" inputmode="numeric" min="1" value="${esc(d.reps)}" data-f="reps" aria-label="${i + 1}세트 횟수">
+      <button class="del" type="button" aria-label="${i + 1}세트 빼기">×</button></div>`).join('');
+}
+$('setRows').addEventListener('input', e => { const row = e.target.closest('.setrow'); if (row) setDraft[+row.dataset.i][e.target.dataset.f] = e.target.value; });
+$('setRows').addEventListener('click', e => {
+  const row = e.target.closest('.setrow');
+  if (row && e.target.closest('.del')) { if (setDraft.length === 1) return toast('세트는 하나 이상 있어야 해요'); setDraft.splice(+row.dataset.i, 1); renderSets(); }
+});
+$('addSet').addEventListener('click', () => { setDraft.push({ ...setDraft[setDraft.length - 1] }); renderSets(); });
+const readSets = () => setDraft.filter(d => +d.reps > 0).map(d => ({ kg: d.kg === '' ? null : +d.kg, reps: +d.reps }));
+// 기록을 글로: 새 방식 "60kg×10, 70kg×8" / 예전 방식 "3세트 × 10회 · 60kg"
+function setsText(x) {
+  if (Array.isArray(x.detail) && x.detail.length) return x.detail.map(d => `${d.kg != null ? d.kg + 'kg' : '맨몸'}×${d.reps}`).join(', ');
+  return `${x.sets}세트 × ${x.reps}회${x.kg ? ` · ${x.kg}kg` : ''}`;
+}
+
 // 부위(가슴/어깨/등...)와 그 안의 종목 목록은 설정(settings.parts)에 들어 있어요.
 let gymPart = 0;        // 지금 고른 부위 (settings.parts 안의 순서 번호)
 let gymEx = '';         // 지금 고른 종목 이름
@@ -346,6 +368,7 @@ let addMode = '';       // 'ex' = 종목 추가 중, 'part' = 부위 추가 중
 const partOf = name => (settings.parts.find(p => p.ex.includes(name)) || {}).name || '기타';
 
 function renderGym() {
+  if (!$('setRows').children.length) renderSets();
   const parts = settings.parts;
   if (gymPart >= parts.length) gymPart = 0;
   const part = parts[gymPart];
@@ -363,7 +386,7 @@ function renderGym() {
   $('gymAllBtn').textContent = gymAll ? `${part ? part.name : ''}만 보기` : '전체 보기';
   $('gymList').innerHTML = list.length ? list.map(x => `
     <li data-id="${esc(x.id)}"><span class="main">${gymAll ? `<span class="tag">${esc(partOf(x.name))}</span>` : ''}${esc(x.name)}
-      <span class="meta">${pretty(x.date)} · ${x.sets}세트 × ${x.reps}회${x.kg ? ` · ${x.kg}kg` : ''}</span></span>
+      <span class="meta">${pretty(x.date)} · ${setsText(x)}</span></span>
       <button class="del" aria-label="삭제">×</button></li>`).join('') : '<li class="empty">아직 기록이 없어요</li>';
 }
 function openAdd(mode) {
@@ -412,7 +435,11 @@ $('gymAllBtn').addEventListener('click', () => { gymAll = !gymAll; renderGym(); 
 $('gymForm').addEventListener('submit', e => {
   e.preventDefault();
   if (!gymEx) return toast('먼저 위에서 종목을 골라 주세요');
-  store.add('workouts', { name: gymEx, sets: +$('gymSets').value, reps: +$('gymReps').value, kg: $('gymKg').value ? +$('gymKg').value : null, date: $('gymDate').value || today() });
+  const detail = readSets();
+  if (!detail.length) return toast('횟수를 한 세트 이상 적어 주세요');
+  // sets/reps/kg 칸은 예전 방식과 맞추려고 같이 저장해요 (세트 수, 첫 세트 횟수, 가장 무거운 무게)
+  const kgs = detail.map(d => d.kg).filter(k => k != null);
+  store.add('workouts', { name: gymEx, sets: detail.length, reps: detail[0].reps, kg: kgs.length ? Math.max(...kgs) : null, detail, date: $('gymDate').value || today() });
   renderGym(); toast(`${gymEx} 기록했어요`);
 });
 $('gymList').addEventListener('click', e => { const li = e.target.closest('li[data-id]'); if (li && e.target.closest('.del')) { store.remove('workouts', li.dataset.id); renderGym(); } });

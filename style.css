@@ -189,3 +189,10 @@ select{min-height:44px;font:inherit;font-size:16px;padding:0 12px;border:1px sol
 .ticks span{position:absolute;transform:translateX(-50%);white-space:nowrap}
 .ticks span:first-child{transform:none}
 .ticks span:last-child{transform:translateX(-100%)}
+
+/* 운동: 세트별 무게·횟수 */
+.sethead,.setrow{display:grid;grid-template-columns:36px minmax(0,1fr) minmax(0,1fr) 44px;gap:8px;align-items:center}
+.sethead{font-size:13px;color:var(--soft);margin-bottom:4px}
+.setrow{margin-bottom:6px}
+.setno{font-weight:700;text-align:center}
+.addset{width:100%;margin:2px 0 10px;border-style:dashed}

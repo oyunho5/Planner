@@ -83,3 +83,6 @@ grant select, insert, update, delete on push_subs to authenticated;
 -- 6) 공부 시작·끝 시각 (2026-12-12 추가)
 alter table study add column if not exists start_at timestamptz;
 alter table study add column if not exists end_at   timestamptz;
+
+-- 7) 세트별 무게·횟수 (2026-12-12 추가). 예: [{"kg":60,"reps":10},{"kg":70,"reps":8}]
+alter table workouts add column if not exists detail jsonb;

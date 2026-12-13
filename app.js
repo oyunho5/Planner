@@ -13,7 +13,7 @@
 // 로그인한 상태면 뒤이어 Supabase(인터넷 서버)에도 저장합니다.
 const KEY = 'planner.v1';
 const KINDS = ['todos', 'workouts', 'study', 'events', 'gym_times'];   // Supabase의 표 이름과 같아요
-const APP_VERSION = '2026.12.12-31';   // 고칠 때마다 올려요. 설정 화면에 보여요
+const APP_VERSION = '2026.12.13-32';   // 고칠 때마다 올려요. 설정 화면에 보여요
 const empty = () => ({ todos: [], workouts: [], study: [], events: [], gym_times: [], timer: null });
 
 // config.js에 주소와 키가 있으면 Supabase에 연결, 없으면 null (이 기기에만 저장)
@@ -357,7 +357,7 @@ $('exMgr').addEventListener('click', e => {
 });
 
 // ---------- 화면 전환 (아래 탭) ----------
-const titles = { todo: '할 일', cal: '캘린더', gym: '운동', study: '공부 시간' };
+const titles = { todo: '할 일', cal: '캘린더', gym: '운동', study: '공부 시간', stats: '통계' };
 function showView(v) {
   currentView = v;
   document.querySelectorAll('.view').forEach(s => s.hidden = s.id !== 'view-' + v);
@@ -1071,8 +1071,155 @@ function renderStudy() {
   syncTimerUI();
 }
 
+// ---------- 3-5) 통계 (운동·공부 기록으로 그래프) ----------
+// 새 표는 없어요. 이미 있는 study / workouts / gym_times 기록을 세어서 그림만 그려요.
+let statRange = 7;      // 7 = 7일, 30 = 30일, 84 = 12주(한 막대가 한 주)
+let statBack = 0;       // 0 = 오늘까지, 1 = 그 전 기간, ...
+let statSel = null;     // 누른 막대/점 { c: 어느 그래프, i: 몇 번째 }
+let liftEx = '';        // 무게 변화를 볼 종목
+const addDays = (s, n) => { const d = parse(s); d.setDate(d.getDate() + n); return ymd(d); };
+const md = s => { const d = parse(s); return `${d.getMonth() + 1}/${d.getDate()}`; };
+// 한 세트(드롭 포함)의 볼륨 = 무게 × 횟수를 다 더한 것
+const setVol = d => [d, ...(d.drops || [])].reduce((a, x) => a + (x.kg || 0) * (x.reps || 0), 0);
+// 운동 기록 하나를 부위별 { 세트 수, 볼륨 }으로 나누기 (슈퍼세트의 두 번째 종목은 그 종목의 부위로)
+function recParts(x) {
+  const out = {};
+  const add = (name, sets, vol) => { const p = partOf(name); (out[p] ??= { sets: 0, vol: 0 }); out[p].sets += sets; out[p].vol += vol; };
+  if (Array.isArray(x.detail) && x.detail.length) {
+    for (const d of x.detail) { add(x.name, 1, setVol(d)); if (d.sup) add(d.sup.name, 1, setVol(d.sup)); }
+  } else add(x.name, x.sets || 0, (x.sets || 0) * (x.reps || 0) * (x.kg || 0));
+  return out;
+}
+// 기간 안의 막대 칸 만들기: 7일·30일은 하루에 한 칸, 12주는 한 주에 한 칸
+function statBuckets() {
+  const step = statRange === 84 ? 7 : 1, n = statRange / step;
+  const end = addDays(today(), -statBack * statRange);
+  const out = [];
+  for (let i = n - 1; i >= 0; i--) { const to = addDays(end, -i * step); out.push({ from: addDays(to, -(step - 1)), to }); }
+  return out;
+}
+const kgText = v => v >= 1000 ? `${(v / 1000).toFixed(1)}톤` : `${Math.round(v)}kg`;
+// 막대 그래프. bars = [{ v: 값, tip: 눌렀을 때 글자, x: 아래 글자 }]
+function barChart(c, title, sub, bars, fmt, hint) {
+  const max = Math.max(...bars.map(b => b.v), 0);
+  const sel = statSel?.c === c ? statSel.i : -1;
+  return `<p class="ctitle">${title}<span class="meta">${sub}</span></p>
+    <div class="cplot">${max ? `<div class="cmax"><span>${fmt(max)}</span></div>` : ''}
+      <div class="cbars ${sel < 0 ? '' : 'has-sel'}">${bars.map((b, i) => `<button type="button" data-c="${c}" data-i="${i}" aria-label="${esc(b.tip)}"
+        class="${b.v ? '' : 'zero'} ${i === sel ? 'sel' : ''}" style="--h:${max ? Math.max(b.v / max * 100, 3) : 0}%"><i></i></button>`).join('')}</div></div>
+    <div class="cx">${bars.map(b => `<span>${b.x}</span>`).join('')}</div>
+    <p class="readout ${sel < 0 ? 'hint' : ''}">${sel < 0 ? hint : esc(bars[sel].tip)}</p>`;
+}
+// 가로 막대 목록 (과목별, 부위별). 많은 것부터
+const hbars = (rows, fmt) => `<div class="hbars">${rows.map(([n, v, meta]) => `<div class="subjrow"><span class="main">${esc(n)}${meta ? `<span class="meta">${meta}</span>` : ''}</span><b>${fmt(v)}</b>
+  <span class="bar"><i style="width:${Math.round(v / rows[0][1] * 100)}%"></i></span></div>`).join('')}</div>`;
+
+function renderStats() {
+  document.querySelectorAll('#statRange button').forEach(b => b.classList.toggle('on', +b.dataset.r === statRange));
+  const B = statBuckets(), from = B[0].from, to = B[B.length - 1].to, week = statRange === 84;
+  $('statLabel').textContent = statBack === 0 ? `${md(from)} – 오늘` : `${md(from)} – ${md(to)}`;
+  $('statNext').disabled = statBack === 0;
+  const inR = x => x.date >= from && x.date <= to;
+  const xLabel = (b, i) => statRange === 7 ? '일월화수목금토'[parse(b.to).getDay()]
+    : (i % (week ? 3 : 7) === (B.length - 1) % (week ? 3 : 7) ? md(week ? b.from : b.to) : '');
+  const tipDate = b => week ? `${md(b.from)} – ${md(b.to)}` : pretty(b.to);
+
+  // 공부
+  const S = store.data.study.filter(inR);
+  const sTotal = S.reduce((a, x) => a + x.minutes, 0), sDays = new Set(S.map(x => x.date)).size;
+  $('stStudyTiles').innerHTML = [['합계', mins(sTotal)], [week ? '주 평균' : '하루 평균', mins(Math.round(sTotal / B.length))], ['공부한 날', sDays + '일']]
+    .map(([k, v]) => `<div><b>${v}</b><span>${k}</span></div>`).join('');
+  const sBars = B.map((b, i) => { const v = S.filter(x => x.date >= b.from && x.date <= b.to).reduce((a, x) => a + x.minutes, 0);
+    return { v, x: xLabel(b, i), tip: `${tipDate(b)} · 공부 ${v ? mins(v) : '없음'}` }; });
+  $('stStudyChart').innerHTML = barChart('s', week ? '주마다 공부한 시간' : '날마다 공부한 시간', '', sBars, mins, '막대를 누르면 시간이 보여요');
+  const subj = {};
+  for (const x of S) subj[x.subject || '공부'] = (subj[x.subject || '공부'] || 0) + x.minutes;
+  const sRows = Object.entries(subj).sort((a, b) => b[1] - a[1]).map(([n, v]) => [n, v, `${Math.round(v / sTotal * 100)}%`]);
+  $('stSubjects').innerHTML = `<p class="ctitle">과목별</p>` + (sRows.length ? hbars(sRows, mins) : '<p class="meta">이 기간에 공부 기록이 없어요</p>');
+
+  // 운동
+  const W = store.data.workouts.filter(inR);
+  const gDays = new Set(W.map(x => x.date).concat(store.data.gym_times.filter(inR).map(x => x.date)));
+  const parts = {};
+  for (const x of W) for (const [p, v] of Object.entries(recParts(x))) { (parts[p] ??= { sets: 0, vol: 0 }); parts[p].sets += v.sets; parts[p].vol += v.vol; }
+  const tSets = Object.values(parts).reduce((a, v) => a + v.sets, 0), tVol = Object.values(parts).reduce((a, v) => a + v.vol, 0);
+  $('stGymTiles').innerHTML = [['운동한 날', gDays.size + '일'], ['총 세트', tSets + '세트'], ['총 볼륨', kgText(tVol)]]
+    .map(([k, v]) => `<div><b>${v}</b><span>${k}</span></div>`).join('');
+  const gBars = B.map((b, i) => {
+    const recs = W.filter(x => x.date >= b.from && x.date <= b.to);
+    const v = recs.reduce((a, x) => a + Object.values(recParts(x)).reduce((s, p) => s + p.sets, 0), 0);
+    const ps = [...new Set(recs.map(x => partOf(x.name)))].join('·');
+    return { v, x: xLabel(b, i), tip: `${tipDate(b)} · ${v ? `${ps} ${v}세트` : '운동 없음'}` };
+  });
+  $('stGymChart').innerHTML = barChart('g', week ? '주마다 한 세트 수' : '날마다 한 세트 수', '', gBars, v => v + '세트', week ? '막대를 누르면 그 주에 한 부위가 보여요' : '막대를 누르면 그날 한 부위가 보여요');
+  const order = settings.parts.map(p => p.name);
+  const pRows = Object.entries(parts).sort((a, b) => b[1].sets - a[1].sets || (order.indexOf(a[0]) - order.indexOf(b[0])))
+    .map(([n, v]) => [n, v.sets, v.vol ? '볼륨 ' + kgText(v.vol) : '']);
+  $('stParts').innerHTML = `<p class="ctitle">부위별 세트<span class="meta">볼륨 = 무게 × 횟수</span></p>` + (pRows.length ? hbars(pRows, v => v + '세트') : '<p class="meta">이 기간에 운동 기록이 없어요</p>');
+  renderLift();
+}
+
+// 종목별 무게 변화: 날마다 그 종목에서 든 가장 무거운 무게를 선으로 (기간과 상관없이 최근 20번)
+function liftPoints(name) {
+  const byDate = {};
+  for (const x of store.data.workouts) {
+    const ws = [];
+    if (Array.isArray(x.detail) && x.detail.length) {
+      for (const d of x.detail) {
+        if (x.name === name) [d, ...(d.drops || [])].forEach(s => ws.push(s));
+        if (d.sup?.name === name) ws.push(d.sup);
+      }
+    } else if (x.name === name) ws.push({ kg: x.kg, reps: x.reps });
+    for (const s of ws) {
+      const cur = byDate[x.date] ??= { kg: 0, reps: 0 };
+      if ((s.kg || 0) > cur.kg || ((s.kg || 0) === cur.kg && (s.reps || 0) > cur.reps)) Object.assign(cur, { kg: s.kg || 0, reps: s.reps || 0 });
+    }
+  }
+  return Object.entries(byDate).sort((a, b) => a[0] < b[0] ? -1 : 1).slice(-20).map(([date, v]) => ({ date, ...v }));
+}
+function renderLift() {
+  const names = [...new Set(store.data.workouts.flatMap(x => [x.name, ...(x.detail || []).map(d => d.sup?.name).filter(Boolean)]))];
+  // 많이 한 종목이 위로
+  const cnt = n => store.data.workouts.filter(x => x.name === n).length;
+  names.sort((a, b) => cnt(b) - cnt(a));
+  if (!names.length) { $('stLift').innerHTML = '<p class="meta">운동 기록이 생기면 종목마다 무게가 어떻게 늘었는지 보여줘요</p>'; return; }
+  if (!names.includes(liftEx)) liftEx = names[0];
+  const pts = liftPoints(liftEx), body = pts.every(p => !p.kg);   // 무게가 없으면(맨몸) 횟수로 그려요
+  const val = p => body ? p.reps : p.kg, unit = body ? '회' : 'kg';
+  const sel = statSel?.c === 'l' ? statSel.i : -1;
+  const W = 300, H = 130, L = 30, R = 10, T = 12, Bt = 22;
+  const vs = pts.map(val), lo = Math.min(...vs), hi = Math.max(...vs);
+  const pad = hi === lo ? Math.max(hi * 0.1, 1) : (hi - lo) * 0.15;
+  const y0 = Math.max(0, lo - pad), y1 = hi + pad;
+  const X = i => pts.length === 1 ? (L + W - R) / 2 : L + i * (W - L - R) / (pts.length - 1);
+  const Y = v => T + (1 - (v - y0) / (y1 - y0)) * (H - T - Bt);
+  const best = pts.reduce((a, p, i) => val(p) > val(pts[a]) ? i : a, 0);
+  const one = p => `${pretty(p.date)} · ${body ? `최고 ${p.reps}회` : `가장 무거운 세트 ${p.kg}kg × ${p.reps}회`}`;
+  const gl = [hi, lo].filter((v, i, a) => a.indexOf(v) === i);
+  $('stLift').innerHTML = `<select id="liftSel" aria-label="종목 고르기">${names.map(n => `<option ${n === liftEx ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>
+    <p class="ctitle">${body ? '날마다 최고 횟수' : '날마다 가장 무거운 무게'}<span class="meta">최고 ${val(pts[best])}${unit} · 최근 ${pts.length}번</span></p>
+    <div class="lift"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(liftEx)} 무게 변화">
+      ${gl.map(v => `<line class="gl" x1="${L}" x2="${W - R}" y1="${Y(v)}" y2="${Y(v)}"/><text x="${L - 4}" y="${Y(v) + 4}" text-anchor="end">${v}</text>`).join('')}
+      <polyline class="ln" points="${pts.map((p, i) => `${X(i)},${Y(val(p))}`).join(' ')}"/>
+      ${pts.map((p, i) => `<circle class="pt ${i === sel ? 'sel' : ''}" cx="${X(i)}" cy="${Y(val(p))}" r="${i === sel ? 6 : 4}"/>`).join('')}
+      ${[0, pts.length - 1].filter((v, i, a) => a.indexOf(v) === i).map(i => `<text x="${X(i)}" y="${H - 4}" text-anchor="${pts.length === 1 ? 'middle' : i ? 'end' : 'start'}">${md(pts[i].date)}</text>`).join('')}
+      ${pts.map((p, i) => `<circle class="hit" data-c="l" data-i="${i}" cx="${X(i)}" cy="${Y(val(p))}" r="14"><title>${esc(one(p))}</title></circle>`).join('')}
+    </svg></div>
+    <p class="readout ${sel < 0 ? 'hint' : ''}">${sel < 0 ? '점을 누르면 그날 기록이 보여요' : esc(one(pts[sel]))}</p>`;
+}
+$('statRange').addEventListener('click', e => { const b = e.target.closest('[data-r]'); if (b) { statRange = +b.dataset.r; statBack = 0; statSel = null; renderStats(); } });
+$('statPrev').addEventListener('click', () => { statBack++; statSel = null; renderStats(); });
+$('statNext').addEventListener('click', () => { if (statBack) { statBack--; statSel = null; renderStats(); } });
+$('view-stats').addEventListener('click', e => {
+  const b = e.target.closest('[data-c]'); if (!b) return;
+  const c = b.dataset.c, i = +b.dataset.i;
+  statSel = statSel?.c === c && statSel.i === i ? null : { c, i };
+  c === 'l' ? renderLift() : renderStats();
+});
+$('view-stats').addEventListener('change', e => { if (e.target.id === 'liftSel') { liftEx = e.target.value; statSel = null; renderLift(); } });
+
 // ---------- 4) 시작 ----------
-const render = { todo: renderTodo, cal: renderCal, gym: renderGym, study: renderStudy };
+const render = { todo: renderTodo, cal: renderCal, gym: renderGym, study: renderStudy, stats: renderStats };
 let currentView = 'todo';
 try { currentView = localStorage.getItem('planner.tab') || 'todo'; } catch (e) {}
 if (!titles[currentView]) currentView = 'todo';

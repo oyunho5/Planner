@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>나의 플래너</title>
-<meta name="claude:search" content="모바일용 개인 플래너 웹앱입니다. 할 일 목록, 월간 캘린더, 운동 기록(종목, 세트, 횟수, 무게), 공부 시간 타이머와 기록을 하단 탭으로 오가며 씁니다. 검은 머리띠와 흰 바탕의 흑백 앱 화면입니다.">
+<meta name="claude:search" content="모바일용 개인 플래너 웹앱입니다. 할 일 목록, 월간 캘린더, 운동 기록(종목, 세트, 횟수, 무게), 공부 시간 타이머와 기록, 운동·공부 통계 그래프를 하단 탭으로 오가며 씁니다. 검은 머리띠와 흰 바탕의 흑백 앱 화면입니다.">
 <!-- 아이폰 홈 화면에 추가했을 때 앱처럼 보이게 하는 설정 -->
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -37,7 +37,7 @@
     </form>
   </section>
 
-  <!-- 화면 4개. 한 번에 하나만 보입니다 (app.js의 showView) -->
+  <!-- 화면 5개. 한 번에 하나만 보입니다 (app.js의 showView) -->
   <main id="appMain">
     <!-- 1) 할 일 -->
     <section class="view" id="view-todo">
@@ -161,6 +161,29 @@
       </div>
       <ul class="list" id="studyList"></ul>
     </section>
+    <!-- 5) 통계: 운동·공부 기록으로 그래프 그리기 (app.js의 renderStats) -->
+    <section class="view" id="view-stats" hidden>
+      <div class="chips" id="statRange">
+        <button type="button" data-r="7" class="on">7일</button>
+        <button type="button" data-r="30">30일</button>
+        <button type="button" data-r="84">12주</button>
+      </div>
+      <div class="calhead statnav">
+        <button class="btn ghost" id="statPrev" aria-label="이전 기간">‹</button>
+        <h2 id="statLabel"></h2>
+        <button class="btn ghost" id="statNext" aria-label="다음 기간">›</button>
+      </div>
+      <h3 class="sub">공부 시간</h3>
+      <div class="stats" id="stStudyTiles"></div>
+      <div class="card" id="stStudyChart"></div>
+      <div class="card" id="stSubjects"></div>
+      <h3 class="sub">운동</h3>
+      <div class="stats" id="stGymTiles"></div>
+      <div class="card" id="stGymChart"></div>
+      <div class="card" id="stParts"></div>
+      <h3 class="sub">종목별 무게 변화</h3>
+      <div class="card" id="stLift"></div>
+    </section>
   </main>
 
   <!-- 설정 화면 (오른쪽 위 "설정" 버튼) -->
@@ -222,6 +245,7 @@
     <button data-v="cal"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/><path d="M7.5 14h2M11 14h2M14.5 14h2M7.5 17h2M11 17h2"/></svg><span>캘린더</span></button>
     <button data-v="gym"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 20.5c.3-4.5 1.6-8.6 4.3-11.6L10 4.6c.5-1 1.8-1.4 2.8-.8l1.4.8c.9.5 1 1.8.2 2.5l-2.2 1.9c.6 2 1.4 3.4 2.6 3.8 2.6-1.6 6.2-.6 6.4 2.8.2 3.6-2.6 6-6.2 6H3.5z"/><path d="M10.6 13.6c1.4 1 3 1.4 4.4 1.1"/></svg><span>운동</span></button>
     <button data-v="study"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6.8C10 5.2 7 4.6 3.5 5v13.5c3.5-.4 6.5.2 8.5 1.8 2-1.6 5-2.2 8.5-1.8V5C17 4.6 14 5.2 12 6.8z"/><path d="M12 6.8v13.5"/></svg><span>공부</span></button>
+    <button data-v="stats"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h16"/><rect x="5.5" y="11" width="3" height="6.5" rx="1"/><rect x="10.5" y="6" width="3" height="11.5" rx="1"/><rect x="15.5" y="13.5" width="3" height="4" rx="1"/></svg><span>통계</span></button>
   </nav>
 
   <p class="toast" id="toast" role="status"></p>

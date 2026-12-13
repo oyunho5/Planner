@@ -79,7 +79,7 @@ input:focus-visible,button:focus-visible{outline:3px solid var(--acc);outline-of
 .stats b{display:block;font-size:20px}
 .stats span{font-size:13px;color:var(--soft)}
 
-.tabs{position:fixed;left:0;right:0;bottom:0;display:grid;grid-template-columns:repeat(4,1fr);background:var(--bg);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
+.tabs{position:fixed;left:0;right:0;bottom:0;display:grid;grid-template-columns:repeat(5,1fr);background:var(--bg);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
 .tabs button{min-height:60px;border:0;background:none;font-size:15px;color:var(--soft);cursor:pointer}
 .tabs .on{color:var(--acc);font-weight:700}
 
@@ -310,3 +310,30 @@ select{min-height:44px;font:inherit;font-size:16px;padding:0 12px;border:1px sol
 .brks .brk input{flex:1 1 0;min-width:0;padding:6px 4px}
 .tl u{position:absolute;top:4px;bottom:4px;min-width:2px;border-radius:3px;background:repeating-linear-gradient(135deg,var(--soft) 0 3px,var(--card) 3px 6px);opacity:.85}
 .sess .rest{display:block;font-size:12px}
+
+/* 통계 탭: 막대 그래프, 선 그래프 */
+.statnav h2{font-size:17px;text-align:center}
+.ctitle{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin:0 0 8px;font-weight:700;font-size:15px}
+.ctitle .meta{font-weight:400;font-size:13px;margin:0}
+.cplot{position:relative;height:140px;border-bottom:1px solid var(--soft);margin-top:24px}
+.cplot .cmax{position:absolute;left:0;right:0;top:0;border-top:1px dashed var(--line);font-size:11px;color:var(--soft)}
+.cplot .cmax span{position:absolute;right:0;top:-20px}
+.cbars{position:absolute;inset:0;display:flex;align-items:flex-end;gap:2px}
+.cbars button{flex:1 1 0;height:100%;display:flex;align-items:flex-end;padding:0;border:0;background:none;cursor:pointer}
+.cbars i{display:block;width:100%;max-width:28px;margin:0 auto;height:var(--h);min-height:0;background:var(--acc);border-radius:4px 4px 0 0}
+.cbars .zero i{height:2px;background:var(--line);border-radius:1px;opacity:1}
+.cbars.has-sel button:not(.sel):not(.zero) i{opacity:.3}
+.cx{display:flex;gap:2px;font-size:11px;color:var(--soft);margin-top:4px}
+.cx span{flex:1 1 0;text-align:center;white-space:nowrap;overflow:visible}
+.readout{margin:10px 0 0;font-size:14px;min-height:1.5em}
+.readout.hint{color:var(--soft)}
+.hbars .subjrow{font-size:14px}
+.lift svg{display:block;width:100%;height:auto;overflow:visible}
+.lift .ln{fill:none;stroke:var(--acc);stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
+.lift .pt{fill:var(--acc);stroke:var(--card);stroke-width:2}
+.lift .pt.sel{r:6}
+.lift .hit{fill:transparent;cursor:pointer}
+.lift .gl{stroke:var(--line);stroke-dasharray:3 3}
+.lift text{fill:var(--soft);font-size:11px}
+#stLift select{width:100%;margin-bottom:10px}
+#view-stats .stats b{font-size:16px;white-space:nowrap;letter-spacing:-.02em}

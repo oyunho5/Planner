@@ -13,7 +13,7 @@
 // 로그인한 상태면 뒤이어 Supabase(인터넷 서버)에도 저장합니다.
 const KEY = 'planner.v1';
 const KINDS = ['todos', 'workouts', 'study', 'events', 'gym_times', 'notes'];   // Supabase의 표 이름과 같아요
-const APP_VERSION = '2026.12.13-35';   // 고칠 때마다 올려요. 설정 화면에 보여요
+const APP_VERSION = '2026.12.13-36';   // 고칠 때마다 올려요. 설정 화면에 보여요
 const empty = () => ({ todos: [], workouts: [], study: [], events: [], gym_times: [], notes: [], timer: null });
 
 // config.js에 주소와 키가 있으면 Supabase에 연결, 없으면 null (이 기기에만 저장)
@@ -178,6 +178,7 @@ function renderSettings() {
   $('accSw').innerHTML = sw('accent', '포인트 색');
   $('headSw').innerHTML = sw('head', '머리띠 색');
   $('appVer').textContent = APP_VERSION;
+  $('iconPrev').src = localStorage.getItem(IKEY) || 'icon-180.png';
   renderPush();
 }
 $('settingsBtn').addEventListener('click', () => { renderSettings(); $('settingsView').hidden = false; });
@@ -282,6 +283,34 @@ $('settingsView').addEventListener('input', e => {
   document.querySelectorAll(`button[data-k="${e.target.dataset.k}"]`).forEach(b => b.classList.remove('on'));
 });
 applyTheme();
+
+// ---------- 앱 아이콘 고르기 (설정) ----------
+// 고른 이미지를 180×180 정사각형으로 잘라 이 기기에 저장해요. 다음에 열거나 새로고침해도 그대로예요.
+// (index.html 맨 위 작은 코드가 열 때마다 이 이미지를 아이콘으로 바꿔요)
+const IKEY = 'planner.icon';
+function setIcon(url) {
+  $('touchIcon').href = url || 'icon-180.png';
+  $('favIcon').href = url || 'icon-192.png';
+  $('iconPrev').src = url || 'icon-180.png';
+}
+$('iconPick').addEventListener('click', () => $('iconFile').click());
+$('iconFile').addEventListener('change', e => {
+  const f = e.target.files[0]; e.target.value = '';
+  if (!f) return;
+  const img = new Image(), src = URL.createObjectURL(f);
+  img.onload = () => {
+    const N = 180, c = document.createElement('canvas'); c.width = c.height = N;
+    const s = Math.min(img.width, img.height);   // 가운데를 정사각형으로 잘라요
+    c.getContext('2d').drawImage(img, (img.width - s) / 2, (img.height - s) / 2, s, s, 0, 0, N, N);
+    URL.revokeObjectURL(src);
+    const url = c.toDataURL('image/png');
+    try { localStorage.setItem(IKEY, url); } catch (err) { return toast('이미지를 저장하지 못했어요'); }
+    setIcon(url); toast('아이콘을 바꿨어요');
+  };
+  img.onerror = () => { URL.revokeObjectURL(src); toast('이 이미지는 열 수 없어요'); };
+  img.src = src;
+});
+$('iconReset').addEventListener('click', () => { localStorage.removeItem(IKEY); setIcon(''); toast('기본 아이콘으로 돌렸어요'); });
 
 // ---------- 운동 부위·종목 편집 (운동 탭의 "편집" 버튼) ----------
 // 이름 바꾸기, 순서 바꾸기(▲▼), 다른 부위로 옮기기, 지우기, 추가하기

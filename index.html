@@ -11,7 +11,12 @@
 <meta name="apple-mobile-web-app-title" content="플래너">
 <meta name="theme-color" content="#000000">
 <link rel="manifest" href="manifest.json">
-<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="apple-touch-icon" href="icon-180.png" id="touchIcon">
+<link rel="icon" href="icon-192.png" id="favIcon">
+<script>
+  // 설정에서 고른 아이콘 이미지가 있으면 그걸로 바꿔요 (이 기기에만 저장)
+  try { var ic = localStorage.getItem('planner.icon'); if (ic) { document.getElementById('touchIcon').href = ic; document.getElementById('favIcon').href = ic; } } catch (e) {}
+</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;600;700&display=swap">
 <link rel="stylesheet" href="style.css">
@@ -213,13 +218,23 @@
       <h3 class="sub">머리띠 색 <span class="meta">맨 위 제목 부분</span></h3>
       <div class="swatches" id="headSw"></div>
       <button class="btn" type="button" id="resetColors">흑백 기본값으로 되돌리기</button>
+      <h3 class="sub">앱 아이콘</h3>
+      <div class="iconrow">
+        <img id="iconPrev" src="icon-180.png" alt="지금 앱 아이콘">
+        <div>
+          <button class="btn" type="button" id="iconPick">이미지 고르기</button>
+          <button class="btn" type="button" id="iconReset">기본 아이콘으로</button>
+          <input type="file" id="iconFile" accept="image/*" hidden>
+        </div>
+      </div>
+      <p class="meta">고른 이미지는 바로 저장되고 새로고침해도 그대로예요. 아이폰 홈 화면 아이콘은 홈 화면에서 앱을 지우고 Safari에서 다시 "홈 화면에 추가"해야 바뀌어요 (아이폰이 안 받아줄 때도 있어요).</p>
       <h3 class="sub">일정 알림</h3>
       <p class="meta" id="pushStatus"></p>
       <button class="btn" type="button" id="pushOn">이 기기에서 알림 켜기</button>
       <button class="btn" type="button" id="pushTest">테스트 알림 보내기</button>
       <h3 class="sub">앱 버전 <span class="meta" id="appVer"></span></h3>
       <button class="btn" type="button" id="refreshBtn">최신 버전으로 새로고침</button>
-      <p class="meta note">색 설정은 이 기기에만 저장돼요.</p>
+      <p class="meta note">색·아이콘 설정은 이 기기에만 저장돼요.</p>
       <button class="btn big" type="button" id="logoutBtn" hidden>로그아웃</button>
     </div>
   </section>

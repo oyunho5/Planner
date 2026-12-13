@@ -119,6 +119,9 @@ main[hidden],.tabs[hidden]{display:none}
 .swatches label{display:flex;align-items:center;gap:6px;font-size:14px;color:var(--soft)}
 .swatches input[type=color]{width:44px;height:40px;padding:2px;border-radius:10px}
 .note{margin-top:12px}
+.iconrow{display:flex;gap:14px;align-items:center;margin-bottom:6px}
+.iconrow img{width:64px;height:64px;border-radius:15px;object-fit:cover;border:1px solid var(--line);flex:none}
+.iconrow .btn{margin:3px 0}
 #settingsView .btn{margin-top:10px}
 .row[hidden]{display:none}
 

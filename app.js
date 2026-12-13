@@ -13,7 +13,7 @@
 // 로그인한 상태면 뒤이어 Supabase(인터넷 서버)에도 저장합니다.
 const KEY = 'planner.v1';
 const KINDS = ['todos', 'workouts', 'study', 'events', 'gym_times'];   // Supabase의 표 이름과 같아요
-const APP_VERSION = '2026.12.13-32';   // 고칠 때마다 올려요. 설정 화면에 보여요
+const APP_VERSION = '2026.12.13-33';   // 고칠 때마다 올려요. 설정 화면에 보여요
 const empty = () => ({ todos: [], workouts: [], study: [], events: [], gym_times: [], timer: null });
 
 // config.js에 주소와 키가 있으면 Supabase에 연결, 없으면 null (이 기기에만 저장)
@@ -1073,7 +1073,7 @@ function renderStudy() {
 
 // ---------- 3-5) 통계 (운동·공부 기록으로 그래프) ----------
 // 새 표는 없어요. 이미 있는 study / workouts / gym_times 기록을 세어서 그림만 그려요.
-let statRange = 7;      // 7 = 7일, 30 = 30일, 84 = 12주(한 막대가 한 주)
+let statRange = 7;      // 7 = 1주(하루에 한 막대), 30 = 1달(하루에 한 막대), 365 = 1년(한 달에 한 막대)
 let statBack = 0;       // 0 = 오늘까지, 1 = 그 전 기간, ...
 let statSel = null;     // 누른 막대/점 { c: 어느 그래프, i: 몇 번째 }
 let liftEx = '';        // 무게 변화를 볼 종목
@@ -1092,9 +1092,17 @@ function recParts(x) {
 }
 // 기간 안의 막대 칸 만들기: 7일·30일은 하루에 한 칸, 12주는 한 주에 한 칸
 function statBuckets() {
-  const step = statRange === 84 ? 7 : 1, n = statRange / step;
-  const end = addDays(today(), -statBack * statRange);
   const out = [];
+  if (statRange === 365) {   // 1년: 이번 달까지 12달, 달마다 한 칸
+    const t = parse(today());
+    for (let i = 11; i >= 0; i--) {
+      const m = t.getMonth() - statBack * 12 - i;
+      out.push({ from: ymd(new Date(t.getFullYear(), m, 1)), to: ymd(new Date(t.getFullYear(), m + 1, 0)), month: true });
+    }
+    return out;
+  }
+  const step = 1, n = statRange;
+  const end = addDays(today(), -statBack * statRange);
   for (let i = n - 1; i >= 0; i--) { const to = addDays(end, -i * step); out.push({ from: addDays(to, -(step - 1)), to }); }
   return out;
 }
@@ -1116,22 +1124,24 @@ const hbars = (rows, fmt) => `<div class="hbars">${rows.map(([n, v, meta]) => `<
 
 function renderStats() {
   document.querySelectorAll('#statRange button').forEach(b => b.classList.toggle('on', +b.dataset.r === statRange));
-  const B = statBuckets(), from = B[0].from, to = B[B.length - 1].to, week = statRange === 84;
-  $('statLabel').textContent = statBack === 0 ? `${md(from)} – 오늘` : `${md(from)} – ${md(to)}`;
+  const B = statBuckets(), from = B[0].from, to = B[B.length - 1].to, year = statRange === 365;
+  const ym = d => `${parse(d).getFullYear()}년 ${parse(d).getMonth() + 1}월`;
+  $('statLabel').textContent = year ? (from.slice(0, 4) === to.slice(0, 4) ? `${ym(from)} – ${parse(to).getMonth() + 1}월` : `${ym(from)} – ${ym(to)}`) : statBack === 0 ? `${md(from)} – 오늘` : `${md(from)} – ${md(to)}`;
   $('statNext').disabled = statBack === 0;
   const inR = x => x.date >= from && x.date <= to;
   const xLabel = (b, i) => statRange === 7 ? '일월화수목금토'[parse(b.to).getDay()]
-    : (i % (week ? 3 : 7) === (B.length - 1) % (week ? 3 : 7) ? md(week ? b.from : b.to) : '');
-  const tipDate = b => week ? `${md(b.from)} – ${md(b.to)}` : pretty(b.to);
+    : year ? (parse(b.from).getMonth() + 1) + ''
+    : (i % 7 === (B.length - 1) % 7 ? md(b.to) : '');
+  const tipDate = b => year ? `${parse(b.from).getFullYear()}년 ${parse(b.from).getMonth() + 1}월` : pretty(b.to);
 
   // 공부
   const S = store.data.study.filter(inR);
   const sTotal = S.reduce((a, x) => a + x.minutes, 0), sDays = new Set(S.map(x => x.date)).size;
-  $('stStudyTiles').innerHTML = [['합계', mins(sTotal)], [week ? '주 평균' : '하루 평균', mins(Math.round(sTotal / B.length))], ['공부한 날', sDays + '일']]
+  $('stStudyTiles').innerHTML = [['합계', mins(sTotal)], [year ? '한 달 평균' : '하루 평균', mins(Math.round(sTotal / B.length))], ['공부한 날', sDays + '일']]
     .map(([k, v]) => `<div><b>${v}</b><span>${k}</span></div>`).join('');
   const sBars = B.map((b, i) => { const v = S.filter(x => x.date >= b.from && x.date <= b.to).reduce((a, x) => a + x.minutes, 0);
     return { v, x: xLabel(b, i), tip: `${tipDate(b)} · 공부 ${v ? mins(v) : '없음'}` }; });
-  $('stStudyChart').innerHTML = barChart('s', week ? '주마다 공부한 시간' : '날마다 공부한 시간', '', sBars, mins, '막대를 누르면 시간이 보여요');
+  $('stStudyChart').innerHTML = barChart('s', year ? '달마다 공부한 시간' : '날마다 공부한 시간', '', sBars, mins, '막대를 누르면 시간이 보여요');
   const subj = {};
   for (const x of S) subj[x.subject || '공부'] = (subj[x.subject || '공부'] || 0) + x.minutes;
   const sRows = Object.entries(subj).sort((a, b) => b[1] - a[1]).map(([n, v]) => [n, v, `${Math.round(v / sTotal * 100)}%`]);
@@ -1151,7 +1161,7 @@ function renderStats() {
     const ps = [...new Set(recs.map(x => partOf(x.name)))].join('·');
     return { v, x: xLabel(b, i), tip: `${tipDate(b)} · ${v ? `${ps} ${v}세트` : '운동 없음'}` };
   });
-  $('stGymChart').innerHTML = barChart('g', week ? '주마다 한 세트 수' : '날마다 한 세트 수', '', gBars, v => v + '세트', week ? '막대를 누르면 그 주에 한 부위가 보여요' : '막대를 누르면 그날 한 부위가 보여요');
+  $('stGymChart').innerHTML = barChart('g', year ? '달마다 한 세트 수' : '날마다 한 세트 수', '', gBars, v => v + '세트', year ? '막대를 누르면 그 달에 한 부위가 보여요' : '막대를 누르면 그날 한 부위가 보여요');
   const order = settings.parts.map(p => p.name);
   const pRows = Object.entries(parts).sort((a, b) => b[1].sets - a[1].sets || (order.indexOf(a[0]) - order.indexOf(b[0])))
     .map(([n, v]) => [n, v.sets, v.vol ? '볼륨 ' + kgText(v.vol) : '']);

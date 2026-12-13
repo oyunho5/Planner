@@ -13,7 +13,7 @@
 // 로그인한 상태면 뒤이어 Supabase(인터넷 서버)에도 저장합니다.
 const KEY = 'planner.v1';
 const KINDS = ['todos', 'workouts', 'study', 'events', 'gym_times'];   // Supabase의 표 이름과 같아요
-const APP_VERSION = '2026.12.13-33';   // 고칠 때마다 올려요. 설정 화면에 보여요
+const APP_VERSION = '2026.12.13-34';   // 고칠 때마다 올려요. 설정 화면에 보여요
 const empty = () => ({ todos: [], workouts: [], study: [], events: [], gym_times: [], timer: null });
 
 // config.js에 주소와 키가 있으면 Supabase에 연결, 없으면 null (이 기기에만 저장)
@@ -1125,8 +1125,10 @@ const hbars = (rows, fmt) => `<div class="hbars">${rows.map(([n, v, meta]) => `<
 function renderStats() {
   document.querySelectorAll('#statRange button').forEach(b => b.classList.toggle('on', +b.dataset.r === statRange));
   const B = statBuckets(), from = B[0].from, to = B[B.length - 1].to, year = statRange === 365;
+  const ymdS = d => `${parse(d).getFullYear()}/${md(d)}`;   // '2026/12/7'
   const ym = d => `${parse(d).getFullYear()}년 ${parse(d).getMonth() + 1}월`;
-  $('statLabel').textContent = year ? (from.slice(0, 4) === to.slice(0, 4) ? `${ym(from)} – ${parse(to).getMonth() + 1}월` : `${ym(from)} – ${ym(to)}`) : statBack === 0 ? `${md(from)} – 오늘` : `${md(from)} – ${md(to)}`;
+  $('statLabel').textContent = year ? (from.slice(0, 4) === to.slice(0, 4) ? `${ym(from)} ~ ${parse(to).getMonth() + 1}월` : `${ym(from)} ~ ${ym(to)}`)
+    : `${ymdS(from)} ~ ${statBack === 0 ? '오늘' : ymdS(to)}`;
   $('statNext').disabled = statBack === 0;
   const inR = x => x.date >= from && x.date <= to;
   const xLabel = (b, i) => statRange === 7 ? '일월화수목금토'[parse(b.to).getDay()]

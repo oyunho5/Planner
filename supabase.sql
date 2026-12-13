@@ -121,3 +121,18 @@ grant select, insert, update, delete on gym_times to authenticated;
 
 -- 12) 공부 중 휴식 (2026-12-12 추가). 예: [{"s":"2026-12-12T06:00:00Z","e":"2026-12-12T06:30:00Z"}]
 alter table study add column if not exists breaks jsonb;
+
+-- 13) 생각 탭: 할 일·캘린더·운동·공부에 대한 팁과 생각 (2026-12-13 추가)
+create table if not exists notes (
+  id         text primary key,
+  user_id    uuid not null default auth.uid() references auth.users on delete cascade,
+  area       text not null,          -- todo / cal / gym / study
+  topic      text not null,          -- 분류·부위·과목 이름
+  body       text not null,
+  updated_at timestamptz not null default now(),
+  created_at timestamptz not null default now()
+);
+alter table notes enable row level security;
+drop policy if exists "own notes" on notes;
+create policy "own notes" on notes for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
+grant select, insert, update, delete on notes to authenticated;

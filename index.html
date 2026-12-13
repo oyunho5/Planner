@@ -184,6 +184,18 @@
       <h3 class="sub">종목별 무게 변화</h3>
       <div class="card" id="stLift"></div>
     </section>
+    <!-- 6) 생각: 할 일·캘린더·운동·공부에 대한 팁과 생각 메모 (app.js의 renderThink) -->
+    <section class="view" id="view-think" hidden>
+      <p class="step">1. 어디에 대한 생각?</p>
+      <div class="seg" id="thArea"></div>
+      <p class="step" id="thTopicLabel"></p>
+      <div class="chips" id="thTopics"></div>
+      <form class="card thform" id="thForm">
+        <textarea id="thText" rows="3" placeholder="생각이나 팁을 적어요"></textarea>
+        <button class="btn primary" type="submit">추가</button>
+      </form>
+      <ul class="list" id="thList"></ul>
+    </section>
   </main>
 
   <!-- 설정 화면 (오른쪽 위 "설정" 버튼) -->
@@ -246,6 +258,7 @@
     <button data-v="gym"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 20.5c.3-4.5 1.6-8.6 4.3-11.6L10 4.6c.5-1 1.8-1.4 2.8-.8l1.4.8c.9.5 1 1.8.2 2.5l-2.2 1.9c.6 2 1.4 3.4 2.6 3.8 2.6-1.6 6.2-.6 6.4 2.8.2 3.6-2.6 6-6.2 6H3.5z"/><path d="M10.6 13.6c1.4 1 3 1.4 4.4 1.1"/></svg><span>운동</span></button>
     <button data-v="study"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6.8C10 5.2 7 4.6 3.5 5v13.5c3.5-.4 6.5.2 8.5 1.8 2-1.6 5-2.2 8.5-1.8V5C17 4.6 14 5.2 12 6.8z"/><path d="M12 6.8v13.5"/></svg><span>공부</span></button>
     <button data-v="stats"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h16"/><rect x="5.5" y="11" width="3" height="6.5" rx="1"/><rect x="10.5" y="6" width="3" height="11.5" rx="1"/><rect x="15.5" y="13.5" width="3" height="4" rx="1"/></svg><span>통계</span></button>
+    <button data-v="think"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 17.5h6M10 20.5h4"/><path d="M12 3.5a6 6 0 0 0-3.6 10.8c.6.5 1 1.2 1 2v1.2h5.2v-1.2c0-.8.4-1.5 1-2A6 6 0 0 0 12 3.5z"/></svg><span>생각</span></button>
   </nav>
 
   <p class="toast" id="toast" role="status"></p>

@@ -79,7 +79,7 @@ input:focus-visible,button:focus-visible{outline:3px solid var(--acc);outline-of
 .stats b{display:block;font-size:20px}
 .stats span{font-size:13px;color:var(--soft)}
 
-.tabs{position:fixed;left:0;right:0;bottom:0;display:grid;grid-template-columns:repeat(5,1fr);background:var(--bg);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
+.tabs{position:fixed;left:0;right:0;bottom:0;display:grid;grid-template-columns:repeat(6,1fr);background:var(--bg);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
 .tabs button{min-height:60px;border:0;background:none;font-size:15px;color:var(--soft);cursor:pointer}
 .tabs .on{color:var(--acc);font-weight:700}
 
@@ -337,3 +337,16 @@ select{min-height:44px;font:inherit;font-size:16px;padding:0 12px;border:1px sol
 .lift text{fill:var(--soft);font-size:11px}
 #stLift select{width:100%;margin-bottom:10px}
 #view-stats .stats b{font-size:16px;white-space:nowrap;letter-spacing:-.02em}
+
+/* 생각 탭 */
+.thform{display:flex;flex-direction:column;gap:8px}
+.thform textarea,.thnote textarea{width:100%;box-sizing:border-box;font:inherit;font-size:16px;padding:10px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);resize:vertical}
+.thnote{flex-direction:column;align-items:stretch!important}
+.thnote .txt{white-space:pre-wrap;word-break:break-word;line-height:1.5}
+.thnote .foot{display:flex;align-items:center;justify-content:space-between}
+.thnote .foot .link{min-height:32px}
+.thnote .row{display:flex;gap:8px}
+.chips .cnt{margin-left:4px;color:var(--soft);font-size:12px}
+.chips .on .cnt{color:inherit;opacity:.8}
+.thform[hidden]{display:none}
+#thTopicLabel{margin-top:14px}

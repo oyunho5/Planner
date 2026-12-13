@@ -12,9 +12,9 @@
 // 데이터는 항상 이 기기(localStorage)에 먼저 저장해서 화면이 바로 바뀌고,
 // 로그인한 상태면 뒤이어 Supabase(인터넷 서버)에도 저장합니다.
 const KEY = 'planner.v1';
-const KINDS = ['todos', 'workouts', 'study', 'events', 'gym_times'];   // Supabase의 표 이름과 같아요
-const APP_VERSION = '2026.12.13-34';   // 고칠 때마다 올려요. 설정 화면에 보여요
-const empty = () => ({ todos: [], workouts: [], study: [], events: [], gym_times: [], timer: null });
+const KINDS = ['todos', 'workouts', 'study', 'events', 'gym_times', 'notes'];   // Supabase의 표 이름과 같아요
+const APP_VERSION = '2026.12.13-35';   // 고칠 때마다 올려요. 설정 화면에 보여요
+const empty = () => ({ todos: [], workouts: [], study: [], events: [], gym_times: [], notes: [], timer: null });
 
 // config.js에 주소와 키가 있으면 Supabase에 연결, 없으면 null (이 기기에만 저장)
 const cfg = window.PLANNER_CONFIG || {};
@@ -62,6 +62,7 @@ const store = {
     KINDS.forEach((k, i) => { if (res[i].error) console.error(k, res[i].error); });
     if (!ok.includes('events') && ok.length) toast('일정 표가 아직 없어요. supabase.sql의 4번을 실행해 주세요');
     else if (!ok.includes('gym_times') && ok.length) toast('운동 시간 표가 아직 없어요. supabase.sql의 11번을 실행해 주세요');
+    else if (!ok.includes('notes') && ok.length) toast('생각 표가 아직 없어요. supabase.sql의 13번을 실행해 주세요');
     if (!ok.length) { toast('서버에서 불러오지 못했어요'); return; }
     const cloudEmpty = ok.every(k => res[KINDS.indexOf(k)].data.length === 0);
     const localHas = ok.some(k => this.data[k].length);
@@ -202,6 +203,7 @@ function closeCatEdit() { $('catView').hidden = true; render[currentView](); }
 // 분류 이름·색을 바꾸면 이미 만든 할 일과 일정도 같이 바꿔요
 function recolorRecords(oldName, patch) {
   for (const k of ['todos', 'events']) store.data[k].filter(x => x.cat === oldName).forEach(x => store.update(k, x.id, patch));
+  if (patch.cat) moveNotes(['todo', 'cal'], oldName, patch.cat);
 }
 $('catView').addEventListener('click', e => {
   if (e.target === $('catView') || e.target.id === 'catClose') return closeCatEdit();
@@ -322,7 +324,7 @@ $('exMgr').addEventListener('change', e => {
   const v = e.target.value.trim();
   if (act === 'rnpart') {
     if (!v || P.some((p, k) => k !== i && p.name === v)) { toast('비어 있거나 이미 있는 이름이에요'); return renderExMgr(); }
-    P[i].name = v;
+    moveNotes(['gym'], P[i].name, v); P[i].name = v;
   }
   if (act === 'rnex') {
     const old = P[i].ex[j];
@@ -357,7 +359,7 @@ $('exMgr').addEventListener('click', e => {
 });
 
 // ---------- 화면 전환 (아래 탭) ----------
-const titles = { todo: '할 일', cal: '캘린더', gym: '운동', study: '공부 시간', stats: '통계' };
+const titles = { todo: '할 일', cal: '캘린더', gym: '운동', study: '공부 시간', stats: '통계', think: '생각' };
 function showView(v) {
   currentView = v;
   document.querySelectorAll('.view').forEach(s => s.hidden = s.id !== 'view-' + v);
@@ -937,6 +939,7 @@ $('studyList').addEventListener('submit', e => {
     const to = e.target.elements.to.value.trim(); if (!to) return;
     const [d, subj] = e.target.dataset.key.split('|');
     store.data.study.filter(x => x.date === d && (x.subject || '공부') === subj).forEach(x => store.update('study', x.id, { subject: to }));
+    if (!store.data.study.some(x => (x.subject || '공부') === subj)) moveNotes(['study'], subj, to);   // 그 과목 기록이 다 바뀌었으면 생각도 따라가요
     renaming = null; openGroup = d + '|' + to; renderStudy(); return toast('이름을 바꿨어요');
   }
   const f = e.target, id = f.dataset.id, v = n => f.elements[n].value.trim();
@@ -1230,8 +1233,77 @@ $('view-stats').addEventListener('click', e => {
 });
 $('view-stats').addEventListener('change', e => { if (e.target.id === 'liftSel') { liftEx = e.target.value; statSel = null; renderLift(); } });
 
+// ---------- 3-6) 생각 (팁·메모) ----------
+// 메모 하나 = { area: 'todo'|'cal'|'gym'|'study', topic: 분류/부위/과목 이름, body: 글, updated_at }
+const AREAS = [['todo', '할 일', '분류'], ['cal', '캘린더', '분류'], ['gym', '운동', '부위'], ['study', '공부', '과목']];
+let thArea = 'gym', thTopic = '', thEdit = '';
+try { thArea = localStorage.getItem('planner.thArea') || 'gym'; } catch (e) {}
+// 고를 수 있는 칸: 할 일·캘린더는 분류, 운동은 부위, 공부는 기록에 있는 과목 이름 (+ 메모가 남아 있는 옛 이름)
+function thTopics(area) {
+  const base = area === 'gym' ? settings.parts.map(p => p.name)
+    : area === 'study' ? store.data.study.map(x => x.subject || '공부')
+    : settings.cats.map(c => c.name);
+  const fromNotes = store.data.notes.filter(x => x.area === area).map(x => x.topic);
+  return [...new Set([...base, ...fromNotes])];
+}
+// 분류·부위·과목 이름이 바뀌면 그 안의 메모도 같이 옮겨요
+function moveNotes(areas, from, to) {
+  store.data.notes.filter(x => areas.includes(x.area) && x.topic === from).forEach(x => store.update('notes', x.id, { topic: to }));
+  if (areas.includes(thArea) && thTopic === from) thTopic = to;
+}
+function renderThink() {
+  if (!AREAS.some(a => a[0] === thArea)) thArea = 'gym';
+  const [, , label] = AREAS.find(a => a[0] === thArea);
+  const N = store.data.notes;
+  $('thArea').innerHTML = AREAS.map(([k, n]) => `<button type="button" data-ta="${k}" class="${k === thArea ? 'on' : ''}">${n}</button>`).join('');
+  const topics = thTopics(thArea);
+  if (!topics.includes(thTopic)) thTopic = topics[0] || '';
+  $('thTopicLabel').textContent = `2. ${label}`;
+  const cnt = t => N.filter(x => x.area === thArea && x.topic === t).length;
+  $('thTopics').innerHTML = topics.length ? topics.map(t => `<button type="button" data-tt="${esc(t)}" class="${t === thTopic ? 'on' : ''}">${esc(t)}${cnt(t) ? `<span class="cnt">${cnt(t)}</span>` : ''}</button>`).join('')
+    : `<span class="meta">${thArea === 'study' ? '공부 기록을 하면 과목이 여기 생겨요' : '먼저 ' + label + '를 만들어 주세요'}</span>`;
+  $('thForm').hidden = !thTopic;
+  $('thText').placeholder = thTopic ? `${thTopic}에 대한 생각이나 팁` : '';
+  const list = N.filter(x => x.area === thArea && x.topic === thTopic)
+    .sort((a, b) => (b.updated_at || '').localeCompare(a.updated_at || ''));
+  $('thList').innerHTML = !thTopic ? '' : list.length ? list.map(x => {
+    const when = x.updated_at ? atLabel(x.updated_at) : '';
+    return x.id === thEdit
+      ? `<li class="thnote" data-id="${esc(x.id)}"><textarea rows="4" aria-label="생각 고치기">${esc(x.body)}</textarea>
+          <div class="row"><button class="btn primary" type="button" data-th="save">저장</button><button class="btn" type="button" data-th="cancel">취소</button><button class="btn" type="button" data-th="del">지우기</button></div></li>`
+      : `<li class="thnote" data-id="${esc(x.id)}"><div class="txt">${esc(x.body)}</div>
+          <div class="foot"><span class="meta">${when}</span><button class="link" type="button" data-th="edit">수정</button></div></li>`;
+  }).join('') : `<li class="empty">아직 적은 생각이 없어요</li>`;
+}
+$('thArea').addEventListener('click', e => {
+  const b = e.target.closest('[data-ta]'); if (!b) return;
+  thArea = b.dataset.ta; thTopic = ''; thEdit = '';
+  try { localStorage.setItem('planner.thArea', thArea); } catch (e) {}
+  renderThink();
+});
+$('thTopics').addEventListener('click', e => { const b = e.target.closest('[data-tt]'); if (b) { thTopic = b.dataset.tt; thEdit = ''; renderThink(); } });
+$('thForm').addEventListener('submit', e => {
+  e.preventDefault();
+  const body = $('thText').value.trim(); if (!body || !thTopic) return;
+  store.add('notes', { area: thArea, topic: thTopic, body, updated_at: new Date().toISOString() });
+  $('thText').value = ''; renderThink(); toast('적었어요');
+});
+$('thList').addEventListener('click', e => {
+  const b = e.target.closest('[data-th]'); if (!b) return;
+  const id = b.closest('.thnote').dataset.id, act = b.dataset.th;
+  if (act === 'edit') { thEdit = id; renderThink(); const t = $('thList').querySelector('textarea'); if (t) { t.focus(); t.setSelectionRange(t.value.length, t.value.length); } return; }
+  if (act === 'cancel') thEdit = '';
+  if (act === 'save') {
+    const body = b.closest('.thnote').querySelector('textarea').value.trim();
+    if (!body) return toast('비어 있어요. 지우려면 "지우기"를 눌러 주세요');
+    store.update('notes', id, { body, updated_at: new Date().toISOString() }); thEdit = ''; toast('고쳤어요');
+  }
+  if (act === 'del') { store.remove('notes', id); thEdit = ''; toast('지웠어요'); }
+  renderThink();
+});
+
 // ---------- 4) 시작 ----------
-const render = { todo: renderTodo, cal: renderCal, gym: renderGym, study: renderStudy, stats: renderStats };
+const render = { todo: renderTodo, cal: renderCal, gym: renderGym, study: renderStudy, stats: renderStats, think: renderThink };
 let currentView = 'todo';
 try { currentView = localStorage.getItem('planner.tab') || 'todo'; } catch (e) {}
 if (!titles[currentView]) currentView = 'todo';

@@ -13,7 +13,7 @@
 // 로그인한 상태면 뒤이어 Supabase(인터넷 서버)에도 저장합니다.
 const KEY = 'planner.v1';
 const KINDS = ['todos', 'workouts', 'study', 'events', 'gym_times', 'notes'];   // Supabase의 표 이름과 같아요
-const APP_VERSION = '2026.12.13-36';   // 고칠 때마다 올려요. 설정 화면에 보여요
+const APP_VERSION = '2026.12.14-37';   // 고칠 때마다 올려요. 설정 화면에 보여요
 const empty = () => ({ todos: [], workouts: [], study: [], events: [], gym_times: [], notes: [], timer: null });
 
 // config.js에 주소와 키가 있으면 Supabase에 연결, 없으면 null (이 기기에만 저장)
@@ -389,10 +389,77 @@ $('exMgr').addEventListener('click', e => {
 
 // ---------- 화면 전환 (아래 탭) ----------
 const titles = { todo: '할 일', cal: '캘린더', gym: '운동', study: '공부 시간', stats: '통계', think: '생각' };
+// 아래 탭 이름(짧게)과 아이콘
+const tabNames = { todo: '할 일', cal: '캘린더', gym: '운동', study: '공부', stats: '통계', think: '생각' };
+const ICONS = {
+  todo: '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 12.2l2.8 2.8L16.2 9"/></svg>',
+  cal: '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/><path d="M7.5 14h2M11 14h2M14.5 14h2M7.5 17h2M11 17h2"/></svg>',
+  gym: '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 20.5c.3-4.5 1.6-8.6 4.3-11.6L10 4.6c.5-1 1.8-1.4 2.8-.8l1.4.8c.9.5 1 1.8.2 2.5l-2.2 1.9c.6 2 1.4 3.4 2.6 3.8 2.6-1.6 6.2-.6 6.4 2.8.2 3.6-2.6 6-6.2 6H3.5z"/><path d="M10.6 13.6c1.4 1 3 1.4 4.4 1.1"/></svg>',
+  study: '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6.8C10 5.2 7 4.6 3.5 5v13.5c3.5-.4 6.5.2 8.5 1.8 2-1.6 5-2.2 8.5-1.8V5C17 4.6 14 5.2 12 6.8z"/><path d="M12 6.8v13.5"/></svg>',
+  stats: '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h16"/><rect x="5.5" y="11" width="3" height="6.5" rx="1"/><rect x="10.5" y="6" width="3" height="11.5" rx="1"/><rect x="15.5" y="13.5" width="3" height="4" rx="1"/></svg>',
+  think: '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 17.5h6M10 20.5h4"/><path d="M12 3.5a6 6 0 0 0-3.6 10.8c.6.5 1 1.2 1 2v1.2h5.2v-1.2c0-.8.4-1.5 1-2A6 6 0 0 0 12 3.5z"/></svg>',
+};
+const HOME_IC = '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10.5L12 4l8 6.5"/><path d="M6 9v10.5h12V9"/><path d="M10 19.5v-5h4v5"/></svg>';
+
+// 홈 양옆 바로가기 4칸 (왼쪽 2 + 오른쪽 2). 이 기기에만 저장돼요
+const NAV_KEY = 'planner.nav';
+let navSlots = ['todo', 'cal', 'gym', 'study'];
+try {
+  const s = JSON.parse(localStorage.getItem(NAV_KEY));
+  if (Array.isArray(s) && s.length === 4 && s.every(v => tabNames[v])) navSlots = s;
+} catch (e) {}
+function saveNav() { try { localStorage.setItem(NAV_KEY, JSON.stringify(navSlots)); } catch (e) {} }
+
+function tabBtn(v) { return `<button type="button" data-v="${v}">${ICONS[v]}<span>${tabNames[v]}</span></button>`; }
+function renderTabs() {
+  const [l1, l2, r1, r2] = navSlots;
+  $('tabs').innerHTML = tabBtn(l1) + tabBtn(l2) +
+    `<button type="button" class="home" data-home="1" aria-label="메뉴"><b>${HOME_IC}</b></button>` +
+    tabBtn(r1) + tabBtn(r2);
+  markTabs();
+}
+function markTabs() {
+  $('tabs').querySelectorAll('button[data-v]').forEach(b => b.classList.toggle('on', b.dataset.v === currentView));
+  // 지금 화면이 바로가기에 없으면 홈 버튼에 표시
+  $('tabs').querySelector('.home').classList.toggle('on', !navSlots.includes(currentView));
+}
+
+// ---------- 홈 메뉴 ----------
+let homeEditing = false, homeSlot = 0;
+function renderHome() {
+  $('homeEdit').textContent = homeEditing ? '완료' : '편집';
+  $('homeHelp').hidden = $('homePrev').hidden = !homeEditing;
+  if (homeEditing) {
+    const slot = i => `<button type="button" data-slot="${i}" class="${i === homeSlot ? 'on' : ''}">${ICONS[navSlots[i]]}<span>${tabNames[navSlots[i]]}</span></button>`;
+    $('homePrev').innerHTML = slot(0) + slot(1) + `<span class="home"><b>${HOME_IC}</b></span>` + slot(2) + slot(3);
+  }
+  $('homeGrid').innerHTML = Object.keys(tabNames).map(v => {
+    const cls = homeEditing ? (navSlots[homeSlot] === v ? 'on' : '') : (currentView === v ? 'on' : '');
+    const tag = navSlots.includes(v) ? '<em>바로가기</em>' : '';
+    return `<button type="button" data-v="${v}" class="${cls}">${ICONS[v]}<span>${titles[v]}</span>${tag}</button>`;
+  }).join('');
+}
+function openHome() { homeEditing = false; renderHome(); $('homeView').hidden = false; }
+$('homeView').addEventListener('click', e => {
+  if (e.target === $('homeView') || e.target.id === 'homeClose') { $('homeView').hidden = true; return; }
+  if (e.target.id === 'homeEdit') { homeEditing = !homeEditing; homeSlot = 0; renderHome(); return; }
+  const s = e.target.closest('button[data-slot]');
+  if (s) { homeSlot = +s.dataset.slot; renderHome(); return; }
+  const b = e.target.closest('#homeGrid button[data-v]'); if (!b) return;
+  if (homeEditing) {
+    const v = b.dataset.v, old = navSlots.indexOf(v);
+    if (old >= 0 && old !== homeSlot) navSlots[old] = navSlots[homeSlot];   // 이미 다른 칸에 있으면 서로 바꿔요
+    navSlots[homeSlot] = v;
+    saveNav(); renderTabs();
+    homeSlot = (homeSlot + 1) % 4;   // 다음 칸으로 넘어가요
+    renderHome();
+  } else { $('homeView').hidden = true; showView(b.dataset.v); }
+});
+
 function showView(v) {
   currentView = v;
   document.querySelectorAll('.view').forEach(s => s.hidden = s.id !== 'view-' + v);
-  document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.v === v));
+  markTabs();
   $('viewTitle').textContent = titles[v];
   render[v]();
   try { localStorage.setItem('planner.tab', v); } catch (e) {}
@@ -1341,7 +1408,11 @@ store.load();
 const n = new Date();
 $('today').textContent = `${n.getFullYear()}년 ${pretty(today())}`;
 ['todoDate', 'gymDate', 'studyDate'].forEach(id => $(id).value = today());
-document.querySelector('.tabs').addEventListener('click', e => { const b = e.target.closest('button[data-v]'); if (b) showView(b.dataset.v); });
+renderTabs();
+$('tabs').addEventListener('click', e => {
+  if (e.target.closest('.home')) { openHome(); return; }
+  const b = e.target.closest('button[data-v]'); if (b) showView(b.dataset.v);
+});
 
 // 로그인 여부에 따라 로그인 화면 또는 앱 화면을 보여줍니다
 function showApp(loggedIn) {

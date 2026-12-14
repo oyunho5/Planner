@@ -79,7 +79,7 @@ input:focus-visible,button:focus-visible{outline:3px solid var(--acc);outline-of
 .stats b{display:block;font-size:20px}
 .stats span{font-size:13px;color:var(--soft)}
 
-.tabs{position:fixed;left:0;right:0;bottom:0;display:grid;grid-template-columns:repeat(6,1fr);background:var(--bg);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
+.tabs{position:fixed;left:0;right:0;bottom:0;display:grid;grid-template-columns:repeat(5,1fr);background:var(--bg);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
 .tabs button{min-height:60px;border:0;background:none;font-size:15px;color:var(--soft);cursor:pointer}
 .tabs .on{color:var(--acc);font-weight:700}
 
@@ -353,3 +353,18 @@ select{min-height:44px;font:inherit;font-size:16px;padding:0 12px;border:1px sol
 .chips .on .cnt{color:inherit;opacity:.8}
 .thform[hidden]{display:none}
 #thTopicLabel{margin-top:14px}
+
+/* 가운데 홈 버튼 + 홈 메뉴 */
+.tabs .home b,.navprev .home b{width:48px;height:48px;border-radius:50%;background:var(--ink);color:var(--bg);display:grid;place-items:center}
+.tabs .home.on b{outline:2px solid var(--ink);outline-offset:3px}
+.row-btns{display:flex;gap:8px}
+.homegrid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:14px}
+.homegrid button{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;min-height:92px;border-radius:14px;border:1px solid var(--line);background:var(--card);color:var(--ink);font-size:15px;font-weight:600;cursor:pointer}
+.homegrid button .ic{width:28px;height:28px}
+.homegrid button.on{border:2px solid var(--ink)}
+.homegrid em{position:absolute;top:6px;right:8px;font-style:normal;font-size:10px;color:var(--soft);font-weight:400}
+.navprev{display:grid;grid-template-columns:repeat(5,1fr);align-items:center;gap:6px;margin-top:10px;padding:8px;border:1px dashed var(--line);border-radius:14px}
+.navprev button{display:flex;flex-direction:column;align-items:center;gap:2px;min-height:58px;border-radius:12px;border:1px solid transparent;background:none;color:var(--soft);font-size:12px;cursor:pointer}
+.navprev button.on{border:2px solid var(--ink);color:var(--ink);font-weight:700}
+.navprev .home{display:grid;place-items:center}
+.navprev[hidden]{display:none}

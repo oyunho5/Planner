@@ -13,7 +13,7 @@
 // 로그인한 상태면 뒤이어 Supabase(인터넷 서버)에도 저장합니다.
 const KEY = 'planner.v1';
 const KINDS = ['todos', 'workouts', 'study', 'events', 'gym_times', 'notes'];   // Supabase의 표 이름과 같아요
-const APP_VERSION = '2026.12.14-37';   // 고칠 때마다 올려요. 설정 화면에 보여요
+const APP_VERSION = '2026.12.14-38';   // 고칠 때마다 올려요. 설정 화면에 보여요
 const empty = () => ({ todos: [], workouts: [], study: [], events: [], gym_times: [], notes: [], timer: null });
 
 // config.js에 주소와 키가 있으면 Supabase에 연결, 없으면 null (이 기기에만 저장)
@@ -388,7 +388,7 @@ $('exMgr').addEventListener('click', e => {
 });
 
 // ---------- 화면 전환 (아래 탭) ----------
-const titles = { todo: '할 일', cal: '캘린더', gym: '운동', study: '공부 시간', stats: '통계', think: '생각' };
+const titles = { home: '메뉴', todo: '할 일', cal: '캘린더', gym: '운동', study: '공부 시간', stats: '통계', think: '생각' };
 // 아래 탭 이름(짧게)과 아이콘
 const tabNames = { todo: '할 일', cal: '캘린더', gym: '운동', study: '공부', stats: '통계', think: '생각' };
 const ICONS = {
@@ -421,14 +421,15 @@ function renderTabs() {
 function markTabs() {
   $('tabs').querySelectorAll('button[data-v]').forEach(b => b.classList.toggle('on', b.dataset.v === currentView));
   // 지금 화면이 바로가기에 없으면 홈 버튼에 표시
-  $('tabs').querySelector('.home').classList.toggle('on', !navSlots.includes(currentView));
+  $('tabs').querySelector('.home').classList.toggle('on', !navSlots.includes(currentView));   // 메뉴 화면이거나 바로가기에 없는 화면
 }
 
 // ---------- 홈 메뉴 ----------
 let homeEditing = false, homeSlot = 0;
 function renderHome() {
   $('homeEdit').textContent = homeEditing ? '완료' : '편집';
-  $('homeHelp').hidden = $('homePrev').hidden = !homeEditing;
+  $('homeHelp').textContent = homeEditing ? '아래 칸을 누르고, 그 칸에 넣을 기능을 고르세요.' : '기능을 누르면 그 화면으로 가요.';
+  $('homePrev').hidden = !homeEditing;
   if (homeEditing) {
     const slot = i => `<button type="button" data-slot="${i}" class="${i === homeSlot ? 'on' : ''}">${ICONS[navSlots[i]]}<span>${tabNames[navSlots[i]]}</span></button>`;
     $('homePrev').innerHTML = slot(0) + slot(1) + `<span class="home"><b>${HOME_IC}</b></span>` + slot(2) + slot(3);
@@ -439,9 +440,7 @@ function renderHome() {
     return `<button type="button" data-v="${v}" class="${cls}">${ICONS[v]}<span>${titles[v]}</span>${tag}</button>`;
   }).join('');
 }
-function openHome() { homeEditing = false; renderHome(); $('homeView').hidden = false; }
-$('homeView').addEventListener('click', e => {
-  if (e.target === $('homeView') || e.target.id === 'homeClose') { $('homeView').hidden = true; return; }
+$('view-home').addEventListener('click', e => {
   if (e.target.id === 'homeEdit') { homeEditing = !homeEditing; homeSlot = 0; renderHome(); return; }
   const s = e.target.closest('button[data-slot]');
   if (s) { homeSlot = +s.dataset.slot; renderHome(); return; }
@@ -453,7 +452,7 @@ $('homeView').addEventListener('click', e => {
     saveNav(); renderTabs();
     homeSlot = (homeSlot + 1) % 4;   // 다음 칸으로 넘어가요
     renderHome();
-  } else { $('homeView').hidden = true; showView(b.dataset.v); }
+  } else showView(b.dataset.v);
 });
 
 function showView(v) {
@@ -1399,7 +1398,7 @@ $('thList').addEventListener('click', e => {
 });
 
 // ---------- 4) 시작 ----------
-const render = { todo: renderTodo, cal: renderCal, gym: renderGym, study: renderStudy, stats: renderStats, think: renderThink };
+const render = { home: renderHome, todo: renderTodo, cal: renderCal, gym: renderGym, study: renderStudy, stats: renderStats, think: renderThink };
 let currentView = 'todo';
 try { currentView = localStorage.getItem('planner.tab') || 'todo'; } catch (e) {}
 if (!titles[currentView]) currentView = 'todo';
@@ -1410,7 +1409,7 @@ $('today').textContent = `${n.getFullYear()}년 ${pretty(today())}`;
 ['todoDate', 'gymDate', 'studyDate'].forEach(id => $(id).value = today());
 renderTabs();
 $('tabs').addEventListener('click', e => {
-  if (e.target.closest('.home')) { openHome(); return; }
+  if (e.target.closest('.home')) { homeEditing = false; showView('home'); return; }
   const b = e.target.closest('button[data-v]'); if (b) showView(b.dataset.v);
 });
 

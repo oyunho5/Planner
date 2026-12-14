@@ -201,6 +201,12 @@
       </form>
       <ul class="list" id="thList"></ul>
     </section>
+    <!-- 홈(메뉴): 모든 기능 + 바로가기 편집 -->
+    <section class="view" id="view-home" hidden>
+      <div class="subrow"><p class="meta" id="homeHelp">기능을 누르면 그 화면으로 가요.</p><button class="btn" type="button" id="homeEdit">편집</button></div>
+      <div class="navprev" id="homePrev" hidden></div>
+      <div class="homegrid" id="homeGrid"></div>
+    </section>
   </main>
 
   <!-- 설정 화면 (오른쪽 위 "설정" 버튼) -->
@@ -269,15 +275,6 @@
   <!-- 아래쪽 탭 메뉴: 가운데 홈 + 양옆 바로가기 2개씩 (app.js 가 그려요) -->
   <nav class="tabs" id="tabs"></nav>
 
-  <!-- 홈 메뉴: 모든 기능 + 바로가기 편집 -->
-  <section class="sheet" id="homeView" hidden>
-    <div class="sheet-in">
-      <div class="subrow"><h2>메뉴</h2><div class="row-btns"><button class="btn" type="button" id="homeEdit">편집</button><button class="btn" type="button" id="homeClose">닫기</button></div></div>
-      <div id="homeHelp" class="meta" hidden>아래 바로가기 칸을 누르고, 그 칸에 넣을 기능을 고르세요.</div>
-      <div class="navprev" id="homePrev" hidden></div>
-      <div class="homegrid" id="homeGrid"></div>
-    </div>
-  </section>
 
   <p class="toast" id="toast" role="status"></p>
   <script src="config.js"></script>

@@ -391,5 +391,5 @@ select{min-height:44px;font:inherit;font-size:16px;padding:0 12px;border:1px sol
 .donecal .days button{aspect-ratio:auto;min-height:44px;gap:1px;font-size:14px;color:inherit}
 .donecal .days button .dn{font-size:10px;font-weight:700;min-height:12px;line-height:12px}
 .donecal .days button.has span:first-child{font-weight:700}
-.list .dayrow.latest{border-bottom:2px solid var(--line)}
 .donecal .days button.sel{color:var(--on-acc)}
+.sortchips{margin:0 0 4px}

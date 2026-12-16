@@ -13,7 +13,7 @@
 // 로그인한 상태면 뒤이어 Supabase(인터넷 서버)에도 저장합니다.
 const KEY = 'planner.v1';
 const KINDS = ['todos', 'workouts', 'study', 'events', 'gym_times', 'notes'];   // Supabase의 표 이름과 같아요
-const APP_VERSION = '2026.12.16-42';   // 고칠 때마다 올려요. 설정 화면에 보여요
+const APP_VERSION = '2026.12.16-43';   // 고칠 때마다 올려요. 설정 화면에 보여요
 const empty = () => ({ todos: [], workouts: [], study: [], events: [], gym_times: [], notes: [], timer: null });
 
 // config.js에 주소와 키가 있으면 Supabase에 연결, 없으면 null (이 기기에만 저장)
@@ -485,6 +485,7 @@ function showView(v) {
 // ---------- 3-1) 할 일 ----------
 let todoFilter = 'today', todoOpenDay = '';
 let doneMonth = new Date(); doneMonth.setDate(1);   // 완료함 달력에서 보고 있는 달
+let doneSort = localStorage.getItem('planner.doneSort') || 'new';   // 완료함 목록 순서: 'new' 최신순, 'old' 오래된순 (이 기기에만 저장)
 // 완료함 달력: 완료한 일이 있는 날에 개수를 작게 표시, 누르면 아래 목록에서 그날이 펼쳐져요
 function renderDoneCal(items) {
   const y = doneMonth.getFullYear(), m = doneMonth.getMonth(), t = today();
@@ -502,9 +503,12 @@ function renderDoneCal(items) {
       <button type="button" class="btn ghost" data-dm="-1" aria-label="이전 달">‹</button>
       <button type="button" class="btn ghost" data-dm="1" aria-label="다음 달">›</button></span></div>
     <div class="grid week"><span>일</span><span>월</span><span>화</span><span>수</span><span>목</span><span>금</span><span>토</span></div>
-    <div class="grid days">${days}</div></div>`;
+    <div class="grid days">${days}</div></div>
+    <div class="chips sortchips"><button type="button" data-ds="new" class="${doneSort === 'new' ? 'on' : ''}">최신순</button><button type="button" data-ds="old" class="${doneSort === 'old' ? 'on' : ''}">오래된순</button></div>`;
 }
 $('doneCal').addEventListener('click', e => {
+  const so = e.target.closest('[data-ds]');
+  if (so) { doneSort = so.dataset.ds; try { localStorage.setItem('planner.doneSort', doneSort); } catch (er) {} return renderTodo(); }
   const mv = e.target.closest('[data-dm]');
   if (mv) { doneMonth.setMonth(doneMonth.getMonth() + +mv.dataset.dm); todoOpenDay = ''; return renderTodo(); }
   const b = e.target.closest('[data-dday]'); if (!b) return;
@@ -542,19 +546,19 @@ function renderTodo() {
   $('doneCal').hidden = todoFilter !== 'done';
   if (todoFilter === 'done') renderDoneCal(items);
   if (todoFilter === 'done' && items.length) {
-    // 완료함: 달력에서 보고 있는 달만. 가장 최근 날짜를 맨 위에, 나머지는 1일 → 30일 순서로
+    // 완료함: 달력에서 보고 있는 달만, 최신순(31일 → 1일) 또는 오래된순(1일 → 31일)
     // 날짜마다 요약 한 줄 ("공부 2 · 운동 1", 오른쪽에 개수), 누르면 그날 완료한 일이 펼쳐져요
     const ym = ymd(doneMonth).slice(0, 7);
-    const asc = [...new Set(items.map(x => x.date))].filter(d => d.slice(0, 7) === ym).sort();
-    const dates = asc.length ? [asc[asc.length - 1], ...asc.slice(0, -1)] : [];
+    const dates = [...new Set(items.map(x => x.date))].filter(d => d.slice(0, 7) === ym).sort();
+    if (doneSort === 'new') dates.reverse();
     if (!dates.length) { $('todoList').innerHTML = '<li class="empty">이 달에 완료한 일이 없어요</li>'; return; }
     $('todoList').innerHTML = dates.map(d => {
       const list = items.filter(x => x.date === d), open = todoOpenDay === d;
       const cnt = {};
       list.forEach(x => { const k = x.cat || '분류 없음'; cnt[k] = (cnt[k] || 0) + 1; });
       const cats = Object.entries(cnt).map(([k, n]) => `${esc(k)} ${n}`).join(' · ');
-      return `<li class="dayrow ${open ? 'open' : ''} ${d === dates[0] ? 'latest' : ''}"><button type="button" class="dayhead2" data-day="${d}" aria-expanded="${open}">
-          <span class="main"><b>${pretty(d)}${d === t ? ' · 오늘' : ''}${d === dates[0] && dates.length > 1 ? ' · 최근' : ''}</b><span class="meta">${cats}</span></span>
+      return `<li class="dayrow ${open ? 'open' : ''}"><button type="button" class="dayhead2" data-day="${d}" aria-expanded="${open}">
+          <span class="main"><b>${pretty(d)}${d === t ? ' · 오늘' : ''}</b><span class="meta">${cats}</span></span>
           <span class="tot">${list.length}개</span><span class="chev">›</span></button></li>`
         + (open ? list.map(row).join('') : '');
     }).join('');

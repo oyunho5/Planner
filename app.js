@@ -13,7 +13,7 @@
 // 로그인한 상태면 뒤이어 Supabase(인터넷 서버)에도 저장합니다.
 const KEY = 'planner.v1';
 const KINDS = ['todos', 'workouts', 'study', 'events', 'gym_times', 'notes'];   // Supabase의 표 이름과 같아요
-const APP_VERSION = '2026.12.16-40';   // 고칠 때마다 올려요. 설정 화면에 보여요
+const APP_VERSION = '2026.12.16-41';   // 고칠 때마다 올려요. 설정 화면에 보여요
 const empty = () => ({ todos: [], workouts: [], study: [], events: [], gym_times: [], notes: [], timer: null });
 
 // config.js에 주소와 키가 있으면 Supabase에 연결, 없으면 null (이 기기에만 저장)
@@ -483,7 +483,7 @@ function showView(v) {
 }
 
 // ---------- 3-1) 할 일 ----------
-let todoFilter = 'today';
+let todoFilter = 'today', todoOpenDay = '';   // todoOpenDay = 완료함에서 펼친 날짜
 // 할 일 분류 고르기 ('' = 분류 없음)
 let todoCat = '';
 function renderTodoCats() {
@@ -500,14 +500,30 @@ function renderTodo() {
   if (todoFilter === 'all') items = items.filter(x => !x.done);
   if (todoFilter === 'done') items = items.filter(x => x.done);
   items = [...items].sort((a, b) => a.date.localeCompare(b.date));
-  $('todoList').innerHTML = items.length ? items.map(x => `
+  const row = x => `
     <li class="${x.done ? 'done' : ''}" data-id="${esc(x.id)}">
       <button class="check" data-act="toggle" aria-label="완료 표시"></button>
       <span class="main"><span class="txt">${esc(x.text)}</span>
         <span class="meta">${x.date < t && !x.done ? '밀림 · ' : ''}${pretty(x.date)}</span></span>
       ${catBtn('todos', x)}
       <button class="del" data-act="del" aria-label="삭제">×</button>
-    </li>`).join('') : `<li class="empty">${todoFilter === 'done' ? '아직 완료한 일이 없어요' : '할 일이 없어요. 위에서 추가해 보세요'}</li>`;
+    </li>`;
+  if (todoFilter === 'done' && items.length) {
+    // 완료함: 날짜마다 요약 한 줄 ("공부 2 · 운동 1", 오른쪽에 개수), 누르면 그날 완료한 일이 펼쳐져요
+    const dates = [...new Set(items.map(x => x.date))].sort().reverse();
+    $('todoList').innerHTML = dates.map(d => {
+      const list = items.filter(x => x.date === d), open = todoOpenDay === d;
+      const cnt = {};
+      list.forEach(x => { const k = x.cat || '분류 없음'; cnt[k] = (cnt[k] || 0) + 1; });
+      const cats = Object.entries(cnt).map(([k, n]) => `${esc(k)} ${n}`).join(' · ');
+      return `<li class="dayrow ${open ? 'open' : ''}"><button type="button" class="dayhead2" data-day="${d}" aria-expanded="${open}">
+          <span class="main"><b>${pretty(d)}${d === t ? ' · 오늘' : ''}</b><span class="meta">${cats}</span></span>
+          <span class="tot">${list.length}개</span><span class="chev">›</span></button></li>`
+        + (open ? list.map(row).join('') : '');
+    }).join('');
+    return;
+  }
+  $('todoList').innerHTML = items.length ? items.map(row).join('') : `<li class="empty">${todoFilter === 'done' ? '아직 완료한 일이 없어요' : '할 일이 없어요. 위에서 추가해 보세요'}</li>`;
 }
 $('todoForm').addEventListener('submit', e => {
   e.preventDefault();
@@ -519,6 +535,8 @@ $('todoForm').addEventListener('submit', e => {
   renderTodo(); toast('추가했어요');
 });
 $('todoList').addEventListener('click', e => {
+  const dh = e.target.closest('[data-day]');
+  if (dh) { todoOpenDay = todoOpenDay === dh.dataset.day ? '' : dh.dataset.day; return renderTodo(); }
   const btn = e.target.closest('button'); const li = e.target.closest('li[data-id]');
   if (!btn || !li) return;
   const id = li.dataset.id;

@@ -370,3 +370,10 @@ select{min-height:44px;font:inherit;font-size:16px;padding:0 12px;border:1px sol
 .navprev button.on{border:2px solid var(--ink);color:var(--ink);font-weight:700}
 .navprev .home{display:grid;place-items:center}
 .navprev[hidden]{display:none}
+/* 운동 편집: 종목이 들어갈 부위 고르기 (여러 개) */
+.mgrow button.mgparts{font-size:13px;text-align:left;padding:0 10px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mgrow .mgparts.on{border-color:var(--ink)}
+.mgpick{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.mgpick .meta{width:100%;font-size:12px}
+.mgrow .mgpick button:not(.del){padding:0 12px;font-size:13px;border-radius:999px}
+.mgrow .mgpick button.on{background:var(--acc);color:var(--on-acc);border-color:var(--acc)}

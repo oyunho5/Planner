@@ -13,7 +13,7 @@
 // 로그인한 상태면 뒤이어 Supabase(인터넷 서버)에도 저장합니다.
 const KEY = 'planner.v1';
 const KINDS = ['todos', 'workouts', 'study', 'events', 'gym_times', 'notes'];   // Supabase의 표 이름과 같아요
-const APP_VERSION = '2026.12.16-43';   // 고칠 때마다 올려요. 설정 화면에 보여요
+const APP_VERSION = '2026.12.16-44';   // 고칠 때마다 올려요. 설정 화면에 보여요
 const empty = () => ({ todos: [], workouts: [], study: [], events: [], gym_times: [], notes: [], timer: null });
 
 // config.js에 주소와 키가 있으면 Supabase에 연결, 없으면 null (이 기기에만 저장)
@@ -517,7 +517,7 @@ $('doneCal').addEventListener('click', e => {
   todoOpenDay = todoOpenDay === d ? '' : d;
   renderTodo();
   const row = $('todoList').querySelector(`[data-day="${d}"]`);
-  if (row && todoOpenDay) row.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  if (row && todoOpenDay) row.scrollIntoView({ block: 'start', behavior: 'smooth' });
 });   // todoOpenDay = 완료함에서 펼친 날짜
 // 할 일 분류 고르기 ('' = 분류 없음)
 let todoCat = '';
@@ -551,6 +551,9 @@ function renderTodo() {
     const ym = ymd(doneMonth).slice(0, 7);
     const dates = [...new Set(items.map(x => x.date))].filter(d => d.slice(0, 7) === ym).sort();
     if (doneSort === 'new') dates.reverse();
+    // 달력이나 목록에서 누른 날짜는 맨 위로 올려서 펼쳐 보여 줘요
+    const oi = dates.indexOf(todoOpenDay);
+    if (oi > 0) dates.unshift(dates.splice(oi, 1)[0]);
     if (!dates.length) { $('todoList').innerHTML = '<li class="empty">이 달에 완료한 일이 없어요</li>'; return; }
     $('todoList').innerHTML = dates.map(d => {
       const list = items.filter(x => x.date === d), open = todoOpenDay === d;
@@ -577,7 +580,12 @@ $('todoForm').addEventListener('submit', e => {
 });
 $('todoList').addEventListener('click', e => {
   const dh = e.target.closest('[data-day]');
-  if (dh) { todoOpenDay = todoOpenDay === dh.dataset.day ? '' : dh.dataset.day; return renderTodo(); }
+  if (dh) {   // 완료함에서는 누른 날짜가 맨 위로 올라가니, 그 줄이 보이게 스크롤해요
+    todoOpenDay = todoOpenDay === dh.dataset.day ? '' : dh.dataset.day; renderTodo();
+    const row = todoOpenDay && $('todoList').querySelector(`[data-day="${todoOpenDay}"]`);
+    if (row) row.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    return;
+  }
   const btn = e.target.closest('button'); const li = e.target.closest('li[data-id]');
   if (!btn || !li) return;
   const id = li.dataset.id;

@@ -383,3 +383,13 @@ select{min-height:44px;font:inherit;font-size:16px;padding:0 12px;border:1px sol
 .mgsum .meta{font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .mgsum .chev{font-size:12px;white-space:nowrap}
 .mgsum.on{border-color:var(--ink)}
+/* 완료함 달력 */
+.donecal{margin:4px 0 8px;padding:10px 8px;border:1px solid var(--line);border-radius:14px}
+.donecal .calhead{display:flex;align-items:center;justify-content:space-between;padding:0 6px}
+.donecal .calhead h2{font-size:16px;margin:0}
+.donecal .week{font-size:12px;color:var(--soft);margin:6px 0 2px}
+.donecal .days button{aspect-ratio:auto;min-height:44px;gap:1px;font-size:14px;color:inherit}
+.donecal .days button .dn{font-size:10px;font-weight:700;min-height:12px;line-height:12px}
+.donecal .days button.has span:first-child{font-weight:700}
+.donecal .days button.sel{color:var(--on-acc)}
+.sortchips{margin:0 0 4px}

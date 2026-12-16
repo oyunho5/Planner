@@ -13,7 +13,7 @@
 // 로그인한 상태면 뒤이어 Supabase(인터넷 서버)에도 저장합니다.
 const KEY = 'planner.v1';
 const KINDS = ['todos', 'workouts', 'study', 'events', 'gym_times', 'notes'];   // Supabase의 표 이름과 같아요
-const APP_VERSION = '2026.12.14-38';   // 고칠 때마다 올려요. 설정 화면에 보여요
+const APP_VERSION = '2026.12.16-39';   // 고칠 때마다 올려요. 설정 화면에 보여요
 const empty = () => ({ todos: [], workouts: [], study: [], events: [], gym_times: [], notes: [], timer: null });
 
 // config.js에 주소와 키가 있으면 Supabase에 연결, 없으면 null (이 기기에만 저장)
@@ -314,6 +314,7 @@ $('iconReset').addEventListener('click', () => { localStorage.removeItem(IKEY); 
 
 // ---------- 운동 부위·종목 편집 (운동 탭의 "편집" 버튼) ----------
 // 이름 바꾸기, 순서 바꾸기(▲▼), 다른 부위로 옮기기, 지우기, 추가하기
+let mgOpen = '';   // 부위 고르기를 펼친 종목 이름
 function renderExMgr() {
   const P = settings.parts;
   $('exMgr').innerHTML = P.map((p, i) => `<div class="mgpart" data-p="${i}">
@@ -325,15 +326,17 @@ function renderExMgr() {
       </div>
       ${p.ex.map((n, j) => `<div class="mgrow" data-e="${j}">
         <input value="${esc(n)}" data-act="rnex" aria-label="종목 이름">
-        <select data-act="move" aria-label="다른 부위로 옮기기">${P.map((q, k) => `<option value="${k}" ${k === i ? 'selected' : ''}>${esc(q.name)}</option>`).join('')}</select>
+        <button type="button" class="mgparts ${mgOpen === n ? 'on' : ''}" data-act="parts" aria-label="부위 고르기">${esc(partsOf(n).join('·'))} ▾</button>
         <button type="button" data-act="up" ${j === 0 ? 'disabled' : ''} aria-label="위로">▲</button>
         <button type="button" data-act="down" ${j === p.ex.length - 1 ? 'disabled' : ''} aria-label="아래로">▼</button>
         <button type="button" class="del" data-act="delex" aria-label="종목 지우기">×</button>
+        ${mgOpen === n && P.findIndex(q => q.ex.includes(n)) === i ? `<div class="mgpick"><span class="meta">이 종목이 들어갈 부위 (여러 개 고를 수 있어요)</span>
+          ${P.map((q, k) => `<button type="button" data-act="tog" data-k="${k}" class="${q.ex.includes(n) ? 'on' : ''}">${q.ex.includes(n) ? '✓ ' : ''}${esc(q.name)}</button>`).join('')}</div>` : ''}
       </div>`).join('')}
       <button type="button" class="link" data-act="addex">+ ${esc(p.name)}에 종목 추가</button>
     </div>`).join('') + '<button type="button" class="btn" data-act="addpart">+ 부위 추가</button>';
 }
-function openExMgr() { renderExMgr(); $('exMgrView').hidden = false; }
+function openExMgr() { mgOpen = ''; renderExMgr(); $('exMgrView').hidden = false; }
 function closeExMgr() { $('exMgrView').hidden = true; renderGym(); }
 $('exMgrClose').addEventListener('click', closeExMgr);
 $('exMgrView').addEventListener('click', e => { if (e.target === $('exMgrView')) closeExMgr(); });   // 바깥 누르면 닫기
@@ -357,11 +360,12 @@ $('exMgr').addEventListener('change', e => {
   }
   if (act === 'rnex') {
     const old = P[i].ex[j];
-    if (!v || P.some(p => p.ex.includes(v) && v !== old)) { toast('비어 있거나 이미 있는 이름이에요'); return renderExMgr(); }
-    P[i].ex[j] = v; renameRecords(old, v); if (gymEx === old) gymEx = v; if (supName === old) supName = v;
+    if (!v || (v !== old && P[i].ex.includes(v))) { toast('비어 있거나 이미 있는 이름이에요'); return renderExMgr(); }
+    // 여러 부위에 들어 있는 종목이면 모든 부위에서 같이 바꿔요 (이름이 같아야 같은 종목이에요)
+    for (const p of P) { const k = p.ex.indexOf(old); if (k < 0) continue; if (p.ex.includes(v)) p.ex.splice(k, 1); else p.ex[k] = v; }
+    if (mgOpen === old) mgOpen = v; renameRecords(old, v); if (gymEx === old) gymEx = v; if (supName === old) supName = v;
     toast('이름을 바꿨어요 (지난 기록도 함께)');
   }
-  if (act === 'move') { const n = P[i].ex.splice(j, 1)[0]; P[+v].ex.push(n); toast(`${n} → ${P[+v].name}`); }
   saveSettings(); renderExMgr();
 });
 $('exMgr').addEventListener('click', e => {
@@ -378,7 +382,17 @@ $('exMgr').addEventListener('click', e => {
     if (P.length === 1) return toast('부위는 하나 이상 있어야 해요');
     const p = P.splice(i, 1)[0]; gymPart = 0; toast(`${p.name} 부위를 지웠어요 (지난 기록은 남아 있어요)`);
   }
-  if (act === 'delex') { const n = P[i].ex.splice(j, 1)[0]; if (gymEx === n) gymEx = ''; toast(`${n} 지웠어요 (지난 기록은 남아 있어요)`); }
+  if (act === 'parts') { const n = P[i].ex[j]; mgOpen = mgOpen === n ? '' : n; return renderExMgr(); }
+  if (act === 'tog') {   // 부위 하나를 켜고 끄기 (최소 한 부위는 남아야 해요)
+    const n = P[i].ex[j], q = P[+b.dataset.k], k = q.ex.indexOf(n);
+    if (k >= 0) { if (partsOf(n).length === 1) return toast('부위는 하나 이상 골라야 해요'); q.ex.splice(k, 1); toast(`${n}: ${q.name}에서 뺐어요`); }
+    else { q.ex.push(n); toast(`${n}: ${q.name}에도 넣었어요`); }
+  }
+  if (act === 'delex') {
+    const n = P[i].ex.splice(j, 1)[0];
+    if (partsOf(n).length) toast(`${n}: ${P[i].name}에서 뺐어요`);
+    else { if (gymEx === n) gymEx = ''; toast(`${n} 지웠어요 (지난 기록은 남아 있어요)`); }
+  }
   if (act === 'addex') { let n = '새 종목', k = 2; while (P.some(p => p.ex.includes(n))) n = '새 종목 ' + k++; P[i].ex.push(n); }
   saveSettings(); renderExMgr();
   if (act === 'addex' || act === 'addpart') {   // 새로 만든 칸에 바로 이름 쓰게
@@ -546,7 +560,7 @@ function renderDay() {
   $('evCats').innerHTML = settings.cats.map(c => `<button type="button" data-cat="${esc(c.name)}" class="${c.name === evCat ? 'on' : ''}"><i style="background:${safeColor(c.color)}"></i>${esc(c.name)}</button>`).join('')
     + '<button type="button" class="catedit" data-catedit="1">편집</button>';
   // 일정과 할 일을 분류(색)별로 묶어요. 분류 순서는 설정의 순서, 분류 없는 할 일은 맨 아래 "분류 없음"
-  const gymDone = new Set(gym.map(x => partOf(x.name))), linked = new Set();
+  const gymDone = new Set(gym.map(x => recPart(x))), linked = new Set();
   const catOf = x => x.cat || '';
   const names = [...new Set([...settings.cats.map(c => c.name), ...evs.map(catOf), ...todos.map(catOf)])]
     .filter(n => n && (evs.some(x => catOf(x) === n) || todos.some(x => catOf(x) === n)));
@@ -559,7 +573,7 @@ function renderDay() {
     </div>`).join('');
   $('dayDetail').innerHTML = `<h3>${pretty(d)}</h3>
     ${groupsHtml}
-    ${gymParts(gym.filter(x => !linked.has(partOf(x.name))), d)}
+    ${gymParts(gym.filter(x => !linked.has(recPart(x))), d)}
     ${total ? studyDay(st, total) : ''}
     ${!evs.length && !todos.length && !gym.length && !total ? '<p class="meta">기록이 없어요</p>' : ''}`;
 }
@@ -616,13 +630,13 @@ function studyDay(st, total) {
         <span class="bar"><i style="width:${Math.round(m / total * 100)}%"></i></span></div>`;
     }).join('')}</div>` : ''}`;
 }
-const gymRecs = (gym, part) => dayOrder(gym.filter(x => partOf(x.name) === part)).map(x =>
+const gymRecs = (gym, part) => dayOrder(gym.filter(x => recPart(x) === part)).map(x =>
   `<div class="gymday"><p>${recTitle(x)}${x.detail?.length ? '' : ' · ' + setsText(x)}</p>${setsLines(x)}</div>`).join('');
 function gymParts(gym, d) {
   if (!gym.length) return '';
   const gt = gymTime(d);
   const order = settings.parts.map(p => p.name);
-  const parts = [...new Set(gym.map(x => partOf(x.name)))].sort((a, b) => (order.indexOf(a) + 1 || 99) - (order.indexOf(b) + 1 || 99));
+  const parts = [...new Set(gym.map(x => recPart(x)))].sort((a, b) => (order.indexOf(a) + 1 || 99) - (order.indexOf(b) + 1 || 99));
   return `<div class="gymparts"><i class="dot w"></i><span class="meta">운동${gt ? ' ' + gt.label : ''}</span>
       ${parts.map(p => `<button type="button" data-gp="${esc(p)}" class="${p === calOpenPart ? 'on' : ''}">${esc(p)}</button>`).join('')}</div>
     ${parts.includes(calOpenPart) ? gymRecs(gym, calOpenPart) : ''}`;
@@ -755,11 +769,27 @@ let gymEx = '';         // 지금 고른 종목 이름
 let gymAll = false;     // 기록 목록: true면 전체, false면 고른 부위만
 let addMode = '';       // 'ex' = 종목 추가 중, 'part' = 부위 추가 중
 const partOf = name => (settings.parts.find(p => p.ex.includes(name)) || {}).name || '기타';
+// 한 종목이 여러 부위에 들어 있을 수 있어요 (예: 덤벨 풀오버 → 가슴·어깨·등)
+const partsOf = name => settings.parts.filter(p => p.ex.includes(name)).map(p => p.name);
+// 기록 하나가 어느 부위 운동인지: 부위가 하나뿐인 종목이면 그 부위.
+// 여러 부위에 든 종목이면 그날 함께 한 다른 운동의 부위를 따라가요 (바로 다음에 한 운동을 먼저 봐요).
+// 예: 풀오버 → 사이드 레터럴 레이즈를 했으면 그날 풀오버는 어깨 운동
+function recPart(x, name = x.name) {
+  const cand = partsOf(name);
+  if (cand.length < 2) return cand[0] || '기타';
+  const day = dayOrder(store.data.workouts.filter(r => r.date === x.date));
+  const i = day.indexOf(x);
+  for (const r of [...day.slice(i + 1), ...day.slice(0, Math.max(i, 0)).reverse()]) {
+    const ps = partsOf(r.name);
+    if (ps.length === 1 && cand.includes(ps[0])) return ps[0];
+  }
+  return cand[0];
+}
 
 function renderGymPicked() {
   $('gymPicked').innerHTML = !gymEx ? '<span class="meta">위에서 종목을 골라 주세요</span>'
     : supName ? `${esc(gymEx)} + ${esc(supName)} <span class="meta">· 슈퍼세트</span>`
-    : `${esc(gymEx)} <span class="meta">· ${esc(partOf(gymEx))}</span>`;
+    : `${esc(gymEx)} <span class="meta">· ${esc(partsOf(gymEx).join('·') || partOf(gymEx))}</span>`;
 }
 function renderGym() {
   if (!$('setRows').children.length) renderSets();
@@ -777,7 +807,7 @@ function renderGym() {
   if (supName === gymEx) supName = '';
   renderGymPicked(); renderSupSel(); renderSets();
   // 기록 목록: 기본은 오늘 것만, "날짜별"이면 지난 기록을 날짜마다 묶어서 (최근 30일치)
-  const all = store.data.workouts.filter(x => gymAll || !part || partOf(x.name) === part.name);
+  const all = store.data.workouts.filter(x => gymAll || !part || recPart(x) === part.name);
   const scope = gymAll || !part ? '전체 부위' : part.name;
   $('gymListTitle').textContent = gymMode === 'today' ? `오늘 기록 · ${scope}` : `날짜별 기록 · ${scope}`;
   $('gymAllBtn').textContent = gymAll ? `${part ? part.name : ''}만 보기` : '전체 부위';
@@ -785,7 +815,7 @@ function renderGym() {
   const item = (x, i, arr) => `
     <li data-id="${esc(x.id)}"><span class="ordbtns">
         <button type="button" data-mv="-1" ${i === 0 ? 'disabled' : ''} aria-label="위로">▲</button>
-        <button type="button" data-mv="1" ${i === arr.length - 1 ? 'disabled' : ''} aria-label="아래로">▼</button></span><span class="main">${gymAll ? `<span class="tag">${esc(partOf(x.name))}</span>` : ''}${recTitle(x)}
+        <button type="button" data-mv="1" ${i === arr.length - 1 ? 'disabled' : ''} aria-label="아래로">▼</button></span><span class="main">${gymAll ? `<span class="tag">${esc(recPart(x))}</span>` : ''}${recTitle(x)}
       ${x.detail?.length ? setsLines(x) : `<span class="meta">${setsText(x)}</span>`}</span>
       <button class="del" aria-label="삭제">×</button></li>`;
   if (gymMode === 'today') {
@@ -797,7 +827,7 @@ function renderGym() {
     // 날짜마다 요약 한 줄 ("가슴·어깨 · 4종목 12세트"), 누르면 그날 기록이 펼쳐져요
     $('gymList').innerHTML = dates.length ? dates.map(d => {
       const recs = dayOrder(all.filter(x => x.date === d));
-      const parts = [...new Set(recs.map(x => partOf(x.name)))].join('·');
+      const parts = [...new Set(recs.map(x => recPart(x)))].join('·');
       const sets = recs.reduce((a, x) => a + (x.detail?.length || x.sets || 0), 0);
       const open = gymOpenDay === d, gt = gymTime(d);
       return `<li class="dayrow ${open ? 'open' : ''}"><button type="button" class="dayhead2" data-day="${d}">
@@ -1182,7 +1212,7 @@ const setVol = d => [d, ...(d.drops || [])].reduce((a, x) => a + (x.kg || 0) * (
 // 운동 기록 하나를 부위별 { 세트 수, 볼륨 }으로 나누기 (슈퍼세트의 두 번째 종목은 그 종목의 부위로)
 function recParts(x) {
   const out = {};
-  const add = (name, sets, vol) => { const p = partOf(name); (out[p] ??= { sets: 0, vol: 0 }); out[p].sets += sets; out[p].vol += vol; };
+  const add = (name, sets, vol) => { const p = recPart(x, name); (out[p] ??= { sets: 0, vol: 0 }); out[p].sets += sets; out[p].vol += vol; };
   if (Array.isArray(x.detail) && x.detail.length) {
     for (const d of x.detail) { add(x.name, 1, setVol(d)); if (d.sup) add(d.sup.name, 1, setVol(d.sup)); }
   } else add(x.name, x.sets || 0, (x.sets || 0) * (x.reps || 0) * (x.kg || 0));
@@ -1258,7 +1288,7 @@ function renderStats() {
   const gBars = B.map((b, i) => {
     const recs = W.filter(x => x.date >= b.from && x.date <= b.to);
     const v = recs.reduce((a, x) => a + Object.values(recParts(x)).reduce((s, p) => s + p.sets, 0), 0);
-    const ps = [...new Set(recs.map(x => partOf(x.name)))].join('·');
+    const ps = [...new Set(recs.map(x => recPart(x)))].join('·');
     return { v, x: xLabel(b, i), tip: `${tipDate(b)} · ${v ? `${ps} ${v}세트` : '운동 없음'}` };
   });
   $('stGymChart').innerHTML = barChart('g', year ? '달마다 한 세트 수' : '날마다 한 세트 수', '', gBars, v => v + '세트', year ? '막대를 누르면 그 달에 한 부위가 보여요' : '막대를 누르면 그날 한 부위가 보여요');

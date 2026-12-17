@@ -13,7 +13,7 @@
 // 로그인한 상태면 뒤이어 Supabase(인터넷 서버)에도 저장합니다.
 const KEY = 'planner.v1';
 const KINDS = ['todos', 'workouts', 'study', 'events', 'gym_times', 'notes'];   // Supabase의 표 이름과 같아요
-const APP_VERSION = '2026.12.16-44';   // 고칠 때마다 올려요. 설정 화면에 보여요
+const APP_VERSION = '2026.12.17-45';   // 고칠 때마다 올려요. 설정 화면에 보여요
 const empty = () => ({ todos: [], workouts: [], study: [], events: [], gym_times: [], notes: [], timer: null });
 
 // config.js에 주소와 키가 있으면 Supabase에 연결, 없으면 null (이 기기에만 저장)
@@ -538,8 +538,9 @@ function renderTodo() {
   const row = x => `
     <li class="${x.done ? 'done' : ''}" data-id="${esc(x.id)}">
       <button class="check" data-act="toggle" aria-label="완료 표시"></button>
-      <span class="main"><span class="txt">${esc(x.text)}</span>
-        <span class="meta">${x.date < t && !x.done ? '밀림 · ' : ''}${pretty(x.date)}</span></span>
+      <button type="button" class="main tmain" data-act="memo" aria-label="메모 쓰기"><span class="txt">${esc(x.text)}</span>
+        <span class="meta">${x.date < t && !x.done ? '밀림 · ' : ''}${pretty(x.date)}</span>
+        ${x.memo ? `<span class="tmemo">${esc(x.memo)}</span>` : ''}</button>
       ${catBtn('todos', x)}
       <button class="del" data-act="del" aria-label="삭제">×</button>
     </li>`;
@@ -589,7 +590,11 @@ $('todoList').addEventListener('click', e => {
   const btn = e.target.closest('button'); const li = e.target.closest('li[data-id]');
   if (!btn || !li) return;
   const id = li.dataset.id;
-  if (btn.dataset.act === 'toggle') { const x = store.data.todos.find(x => x.id === id); store.update('todos', id, { done: !x.done }); }
+  if (btn.dataset.act === 'memo') return openMemo(id);
+  if (btn.dataset.act === 'toggle') {
+    const x = store.data.todos.find(x => x.id === id); store.update('todos', id, { done: !x.done });
+    if (x.done && !x.memo) toast('완료! 글자를 누르면 메모를 쓸 수 있어요');
+  }
   if (btn.dataset.act === 'del') { store.remove('todos', id); toast('삭제했어요'); }
   renderTodo();
 });
@@ -677,15 +682,42 @@ $('pickView').addEventListener('click', e => {
   render[currentView](); toast('분류를 바꿨어요');
 });
 // 캘린더의 운동: 부위 이름만 버튼으로 보여주고, 누르면 그 부위의 종목과 세트가 펼쳐져요
+// ---------- 할 일 메모 ----------
+// 할 일 글자를 누르면 메모 화면이 열려요. 다 한 뒤에 "뭘 했는지" 자세히 적어 두는 용도예요.
+let memoId = null;
+function openMemo(id) {
+  const x = store.data.todos.find(x => x.id === id); if (!x) return;
+  memoId = id;
+  $('memoTitle').textContent = x.text;
+  $('memoMeta').textContent = `${pretty(x.date)}${x.done ? ' · 완료' : ''}${x.cat ? ' · ' + x.cat : ''}`;
+  $('memoText').value = x.memo || '';
+  $('memoDel').hidden = !x.memo;
+  $('memoView').hidden = false;
+  $('memoText').focus();
+}
+function closeMemo() { $('memoView').hidden = true; memoId = null; }
+function saveMemo(text) {
+  if (!memoId) return;
+  const x = store.data.todos.find(x => x.id === memoId);
+  const memo = text.trim() || null;
+  if (x && (x.memo || null) !== memo) { store.update('todos', memoId, { memo }); toast(memo ? '메모를 저장했어요' : '메모를 지웠어요'); }
+  closeMemo(); renderTodo(); if (currentView === 'cal') renderCal();
+}
+$('memoSave').addEventListener('click', () => saveMemo($('memoText').value));
+$('memoDel').addEventListener('click', () => saveMemo(''));
+$('memoView').addEventListener('click', e => { if (e.target === $('memoView') || e.target.id === 'memoClose') closeMemo(); });
+
 let calOpenPart = '';
 // 할 일 이름에 그날 운동한 부위 이름이 들어 있으면(예: "어깨 운동") 그 할 일과 운동을 하나로 묶어요.
 // 할 일을 누르면 그 부위의 종목과 세트가 펼쳐지고, 아래 "운동" 줄에는 그 부위가 다시 나오지 않아요.
 function todoLine(x, gym, gymDone, linked) {
   const part = [...gymDone].find(p => p !== '기타' && x.text.includes(p));
   const mark = `<span class="tmark">${x.done ? '✓' : '○'}</span> ${esc(x.text)}`;
-  if (!part) return `<div class="tline"><span class="main">${mark}</span>${catBtn('todos', x)}</div>`;
+  const memo = x.memo ? `<div class="tmemo cal">${esc(x.memo)}</div>` : '';
+  if (!part) return `<div class="tline"><span class="main">${mark}</span>${catBtn('todos', x)}</div>${memo}`;
   linked.add(part);
   return `<div class="tline"><button type="button" class="todolink ${part === calOpenPart ? 'on' : ''}" data-gp="${esc(part)}">${mark}<span class="meta"> · 한 운동 보기</span><span class="chev">›</span></button>${catBtn('todos', x)}</div>
+${memo}
     ${part === calOpenPart ? gymRecs(gym, part) : ''}`;
 }
 // 캘린더의 공부: 총 시간 줄을 누르면 과목별 시간이 펼쳐져요 (많이 한 과목부터)

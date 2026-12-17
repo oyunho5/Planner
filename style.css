@@ -393,3 +393,12 @@ select{min-height:44px;font:inherit;font-size:16px;padding:0 12px;border:1px sol
 .donecal .days button.has span:first-child{font-weight:700}
 .donecal .days button.sel{color:var(--on-acc)}
 .sortchips{margin:0 0 4px}
+
+/* 할 일 메모 (2026-12-17) */
+.list .tmain{background:none;border:0;padding:0;margin:0;text-align:left;color:inherit;font:inherit;cursor:pointer;display:flex;flex-direction:column;align-items:flex-start;min-width:0}
+.tmemo{display:block;margin-top:4px;font-size:13px;color:var(--soft);white-space:pre-wrap;word-break:break-word;line-height:1.45;border-left:2px solid var(--line);padding-left:8px;overflow:hidden;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical}
+.tmemo.cal{margin:0 0 6px 26px;-webkit-line-clamp:unset;display:block}
+#memoText{width:100%;box-sizing:border-box;font:inherit;font-size:16px;padding:10px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);resize:vertical;margin-top:8px}
+.memobtns{display:flex;gap:8px;margin-top:10px}
+.memobtns .btn{flex:1}
+.memobtns .btn[hidden]{display:none}

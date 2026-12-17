@@ -273,6 +273,16 @@
     </div>
   </section>
 
+  <!-- 할 일 메모: 할 일 글자를 누르면 열려요 (뭘 했는지 자세히 적기) -->
+  <section class="sheet" id="memoView" hidden>
+    <div class="sheet-in">
+      <div class="subrow"><h2 id="memoTitle">메모</h2><button class="btn" type="button" id="memoClose">닫기</button></div>
+      <p class="meta" id="memoMeta"></p>
+      <textarea id="memoText" rows="6" placeholder="뭘 했는지 자세히 적어요. 예: 수학 3단원 문제 20개, 틀린 것 4개"></textarea>
+      <div class="memobtns"><button class="btn" type="button" id="memoDel">메모 지우기</button><button class="btn primary" type="button" id="memoSave">저장</button></div>
+    </div>
+  </section>
+
   <!-- 아래쪽 탭 메뉴: 가운데 홈 + 양옆 바로가기 2개씩 (app.js 가 그려요) -->
   <nav class="tabs" id="tabs"></nav>
 

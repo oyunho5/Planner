@@ -136,3 +136,6 @@ alter table notes enable row level security;
 drop policy if exists "own notes" on notes;
 create policy "own notes" on notes for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
 grant select, insert, update, delete on notes to authenticated;
+
+-- 14) 할 일 메모: 뭘 했는지 자세히 적기 (2026-12-17 추가)
+alter table todos add column if not exists memo text;

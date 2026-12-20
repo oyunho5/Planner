@@ -4,12 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>나의 플래너</title>
-<meta name="claude:search" content="모바일용 개인 플래너 웹앱입니다. 할 일 목록, 월간 캘린더, 운동 기록(종목, 세트, 횟수, 무게), 공부 시간 타이머와 기록, 운동·공부 통계 그래프를 하단 탭으로 오가며 씁니다. 짙은 남색 배경 위에 반투명 유리 카드가 떠 있는 글래스 디자인 화면입니다.">
+<meta name="claude:search" content="모바일용 개인 플래너 웹앱입니다. 할 일 목록, 월간 캘린더, 운동 기록(종목, 세트, 횟수, 무게), 공부 시간 타이머와 기록, 운동·공부 통계 그래프를 하단 탭으로 오가며 씁니다. 검은 머리띠와 흰 바탕의 흑백 앱 화면입니다.">
 <!-- 아이폰 홈 화면에 추가했을 때 앱처럼 보이게 하는 설정 -->
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="플래너">
-<meta name="theme-color" content="#0e1726">
+<meta name="theme-color" content="#000000">
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icon-180.png" id="touchIcon">
 <link rel="icon" href="icon-192.png" id="favIcon">
@@ -18,9 +18,8 @@
   try { var ic = localStorage.getItem('planner.icon'); if (ic) { document.getElementById('touchIcon').href = ic; document.getElementById('favIcon').href = ic; } } catch (e) {}
 </script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@200;400;600;700&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;600;700&display=swap">
 <link rel="stylesheet" href="style.css">
-<link rel="stylesheet" href="style-glass.css">
 </head>
 <body>
   <!-- 위쪽 머리띠: 오늘 날짜와 현재 탭 이름 -->
@@ -225,7 +224,7 @@
       <div class="swatches" id="accSw"></div>
       <h3 class="sub">머리띠 색 <span class="meta">맨 위 제목 부분</span></h3>
       <div class="swatches" id="headSw"></div>
-      <button class="btn" type="button" id="resetColors">기본값으로 되돌리기</button>
+      <button class="btn" type="button" id="resetColors">흑백 기본값으로 되돌리기</button>
       <h3 class="sub">앱 아이콘</h3>
       <div class="iconrow">
         <img id="iconPrev" src="icon-180.png" alt="지금 앱 아이콘">

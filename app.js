@@ -14,7 +14,7 @@
 const KEY = 'planner.v1';
 const OKEY = 'planner.outbox';   // 서버에 아직 못 보낸 기록 목록 (이 기기에만)
 const KINDS = ['todos', 'workouts', 'study', 'events', 'gym_times', 'notes'];   // Supabase의 표 이름과 같아요
-const APP_VERSION = '2026.12.20-51';   // 고칠 때마다 올려요. 설정 화면에 보여요
+const APP_VERSION = '2026.12.20-52';   // 고칠 때마다 올려요. 설정 화면에 보여요
 const empty = () => ({ todos: [], workouts: [], study: [], events: [], gym_times: [], notes: [], timer: null });
 
 // config.js에 주소와 키가 있으면 Supabase에 연결, 없으면 null (이 기기에만 저장)
@@ -544,7 +544,7 @@ function renderHome() {
     .sort((a, b) => a.done - b.done || a.date.localeCompare(b.date));
   const nDone = todos.filter(x => x.done).length, more = todos.length - HOME_TODOS;
   const todoRows = todos.slice(0, HOME_TODOS).map(x => `<li class="${x.done ? 'done' : ''}" data-id="${esc(x.id)}">
-      <button class="check" data-hb="toggle" aria-label="완료 표시"></button><span class="txt">${esc(x.text)}</span>${x.date < t && !x.done ? '<span class="meta">밀림</span>' : ''}</li>`).join('');
+      <button class="check" data-hb="toggle" aria-label="완료 표시"></button><span class="txt">${esc(x.text)}</span>${x.date < t && !x.done ? '<span class="meta">밀림</span>' : ''}<span class="bnxp">+${todoXP(x)} XP</span></li>`).join('');
   // 2) 집중 타이머 = 공부 타이머
   const tm = store.data.timer, subj = lastSubject();
   // 3) D-day
@@ -568,7 +568,14 @@ function renderHome() {
   const memos = store.data.notes.filter(x => x.area === 'memo').sort((a, b) => (b.updated_at || '').localeCompare(a.updated_at || ''));
   const last = memos[0];
 
+  // 0) 퀘스트 한 줄: 레벨 · 경험치 막대 · 연속 출석 (누르면 퀘스트 화면)
+  const XD = xpByDay(), LV = xpLevel(Object.values(XD).reduce((a, o) => a + daySum(o), 0)), SK = xpStreak(XD);
   $('bento').innerHTML = `
+    <button type="button" class="bn wide bn-lv" data-go="quest" aria-label="퀘스트 열기">
+      ${pixelHero(LV.lv)}<b>LV.${LV.lv}</b>
+      <span class="lvbar"><i style="width:${Math.round(LV.cur / LV.need * 100)}%"></i></span>
+      <span class="meta">${LV.cur}/${LV.need}</span><span class="lvsk">연속 ${SK.n}일</span><span class="meta">›</span>
+    </button>
     <div class="bn wide bn-todo">
       <button type="button" class="bnhead" data-go="todo"><b>오늘 할 일</b><span class="meta">${nDone} / ${todos.length} 완료${more > 0 ? ` · ${more}개 더` : ''} ›</span></button>
       <ul class="bnlist">${todoRows || '<li class="empty">오늘 할 일이 없어요. 눌러서 추가해요</li>'}</ul>

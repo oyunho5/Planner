@@ -435,7 +435,7 @@ select{min-height:44px;font:inherit;font-size:16px;padding:0 12px;border:1px sol
 #view-home{margin-top:-6px}
 .top.compact{padding-bottom:14px}
 .top.compact h1{font-size:26px}
-.bento{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.bento{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .bn{display:flex;flex-direction:column;gap:5px;background:var(--card);border:0;border-radius:16px;padding:10px 12px;color:var(--ink);text-align:left;font:inherit;cursor:pointer;min-width:0}
 .bn.wide{grid-column:1/-1;cursor:default}
 .bnhead{display:flex;align-items:center;justify-content:space-between;gap:6px;width:100%;background:none;border:0;padding:0;color:inherit;font:inherit;cursor:pointer;text-align:left}
@@ -511,3 +511,12 @@ select{min-height:44px;font:inherit;font-size:16px;padding:0 12px;border:1px sol
 .qnew input{flex:1}
 .qnew .btn{flex:none}
 .qhelp{margin:14px 0 0;font-size:12px}
+/* 홈 맨 위 퀘스트 한 줄 */
+.bn.wide.bn-lv{flex-direction:row;align-items:center;gap:8px;padding:4px 12px;min-height:32px;border-radius:12px;cursor:pointer}
+.bn-lv .hero{width:22px;height:22px;margin:0;flex:none}
+.bn-lv b{font-size:15px;white-space:nowrap}
+.lvbar{flex:1;height:10px;border:1.5px solid var(--ink);padding:1.5px;background:var(--bg)}
+.lvbar i{display:block;height:100%;background:var(--acc)}
+.bn-lv .meta{color:var(--soft);white-space:nowrap}
+.lvsk{font-size:13px;font-weight:700;white-space:nowrap}
+.bnxp{font-size:12px;color:var(--soft);white-space:nowrap;flex:none}

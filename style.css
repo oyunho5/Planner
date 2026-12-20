@@ -430,3 +430,10 @@ select{min-height:44px;font:inherit;font-size:16px;padding:0 12px;border:1px sol
 .rtrow .del{width:36px}
 .rteditbtns{margin-top:18px}
 .rteditbtns .btn{flex:1 1 0}
+
+/* 글씨체 (2026-12-20): 제목·버튼·숫자는 둥글고 굵은 Jua, 설명 글은 그대로 */
+.top h1,h2,h3,.sub,.rtname,.btn,.chips button,.seg button,.cats button,.gymparts button,.tabs button,
+.homegrid button,.clock,.stats b,.picked,.step,.calhead h2,.days button,.dayhead2 .main b,.dayhead2 .tot,
+.grp-head .tot,.ctitle,.list li:not(.thnote) .txt,.pick button,.setno,.subjrow b{
+  font-family:"Jua","IBM Plex Sans KR",-apple-system,"Apple SD Gothic Neo",sans-serif;font-weight:400!important;letter-spacing:0}
+.clock{letter-spacing:.01em}

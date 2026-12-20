@@ -13,7 +13,7 @@
 // 로그인한 상태면 뒤이어 Supabase(인터넷 서버)에도 저장합니다.
 const KEY = 'planner.v1';
 const KINDS = ['todos', 'workouts', 'study', 'events', 'gym_times', 'notes'];   // Supabase의 표 이름과 같아요
-const APP_VERSION = '2026.12.17-45';   // 고칠 때마다 올려요. 설정 화면에 보여요
+const APP_VERSION = '2026.12.20-46';   // 고칠 때마다 올려요. 설정 화면에 보여요
 const empty = () => ({ todos: [], workouts: [], study: [], events: [], gym_times: [], notes: [], timer: null });
 
 // config.js에 주소와 키가 있으면 Supabase에 연결, 없으면 null (이 기기에만 저장)
@@ -32,13 +32,13 @@ const store = {
   },
   save() {
     try { localStorage.setItem(KEY, JSON.stringify(this.data)); }
-    catch (e) { toast('이 브라우저에서는 저장이 안 돼요'); }
+    catch (e) { toast('이 브라우저에서는 저장할 수 없어요'); }
   },
   // 서버에 보내는 일. 실패해도 이 기기에는 남아 있어요.
   async cloud(promise) {
     if (!db || !user) return;
     const { error } = await promise;
-    if (error) { console.error(error); toast('서버 저장 실패. 인터넷을 확인해 주세요'); }
+    if (error) { console.error(error); toast('저장하지 못했어요. 인터넷 연결을 확인해 주세요'); }
   },
   add(kind, item) {
     item.id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
@@ -69,7 +69,7 @@ const store = {
     if (cloudEmpty && localHas) {
       // 처음 로그인: 이 기기에 있던 기록을 서버로 올립니다
       await Promise.all(ok.filter(k => this.data[k].length).map(k => this.cloud(db.from(k).upsert(this.data[k]))));
-      toast('이 기기의 기록을 계정에 올렸어요');
+      toast('이 기기의 기록을 계정에 옮겼어요');
       return;
     }
     ok.forEach(k => this.data[k] = res[KINDS.indexOf(k)].data.map(({ user_id, created_at, ...row }) => row));
@@ -173,7 +173,7 @@ const COLORS = ['', '#ffffff', '#6b6b6b', '#e5484d', '#ff8a3d', '#f5c400', '#2f9
 function renderSettings() {
   document.querySelectorAll('#themeChips button').forEach(b => b.classList.toggle('on', b.dataset.t === settings.theme));
   const sw = (key, label) => COLORS.map(c => `<button type="button" data-k="${key}" data-c="${c}" class="${settings[key] === c ? 'on' : ''}"
-      style="background:${c || (key === 'head' ? '#000' : 'linear-gradient(135deg,#000 50%,#fff 50%)')}" aria-label="${c || '기본 흑백'}"></button>`).join('')
+      style="background:${c || (key === 'head' ? '#000' : 'linear-gradient(135deg,#000 50%,#fff 50%)')}" aria-label="${c || '기본'}"></button>`).join('')
     + `<label>직접<input type="color" data-k="${key}" value="${settings[key] || '#000000'}" aria-label="${label} 직접 고르기"></label>`;
   $('accSw').innerHTML = sw('accent', '포인트 색');
   $('headSw').innerHTML = sw('head', '머리띠 색');
@@ -210,7 +210,7 @@ $('catView').addEventListener('click', e => {
   if (e.target === $('catView') || e.target.id === 'catClose') return closeCatEdit();
   const cd = e.target.closest('[data-catdel]');
   if (cd) {
-    if (settings.cats.length === 1) return toast('분류는 하나 이상 있어야 해요');
+    if (settings.cats.length === 1) return toast('분류가 하나 이상 필요해요');
     const c = settings.cats.splice(+cd.dataset.catdel, 1)[0]; saveSettings(); renderCatEdit();
     toast(`${c.name} 분류를 지웠어요 (이미 만든 것은 그대로 남아요)`);
   }
@@ -235,7 +235,7 @@ $('catView').addEventListener('change', e => {
 const pushReady = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
 function renderPush() {
   let msg;
-  if (!pushReady()) msg = '이 화면에서는 알림을 쓸 수 없어요. 아이폰 Safari → 공유 → 홈 화면에 추가 후, 홈 화면 앱에서 켜 주세요.';
+  if (!pushReady()) msg = '알림은 홈 화면 앱에서만 켤 수 있어요. Safari → 공유 → 홈 화면에 추가 후 다시 시도해 주세요.';
   else if (!db || !user) msg = '로그인해야 알림을 받을 수 있어요.';
   else if (!cfg.VAPID_PUBLIC_KEY) msg = '서버 알림 설정이 아직 안 됐어요.';
   else if (Notification.permission === 'granted') msg = '알림이 켜져 있어요. 다른 기기에서도 받으려면 그 기기에서도 켜 주세요.';
@@ -269,7 +269,7 @@ $('pushTest').addEventListener('click', async () => {
 
 // 최신 버전 받기: 폰에 저장해 둔 옛 파일을 지우고 다시 불러와요 (기록은 그대로예요)
 async function refreshApp() {
-  toast('최신 버전을 받는 중...');
+  toast('업데이트 중…');
   try {
     const regs = await navigator.serviceWorker?.getRegistrations() || [];
     await Promise.all(regs.map(r => r.update().catch(() => {})));
@@ -310,7 +310,7 @@ $('iconFile').addEventListener('change', e => {
   img.onerror = () => { URL.revokeObjectURL(src); toast('이 이미지는 열 수 없어요'); };
   img.src = src;
 });
-$('iconReset').addEventListener('click', () => { localStorage.removeItem(IKEY); setIcon(''); toast('기본 아이콘으로 돌렸어요'); });
+$('iconReset').addEventListener('click', () => { localStorage.removeItem(IKEY); setIcon(''); toast('기본 아이콘으로 되돌렸어요'); });
 
 // ---------- 운동 부위·종목 편집 (운동 탭의 "편집" 버튼) ----------
 // 이름 바꾸기, 순서 바꾸기(▲▼), 다른 부위로 옮기기, 지우기, 추가하기
@@ -382,14 +382,14 @@ $('exMgr').addEventListener('click', e => {
     if (row) swap(P[i].ex, j, j + d); else { swap(P, i, i + d); gymPart = 0; }
   }
   if (act === 'delpart') {
-    if (P.length === 1) return toast('부위는 하나 이상 있어야 해요');
+    if (P.length === 1) return toast('부위가 하나 이상 필요해요');
     const p = P.splice(i, 1)[0]; gymPart = 0; toast(`${p.name} 부위를 지웠어요 (지난 기록은 남아 있어요)`);
   }
   if (act === 'parts') { const n = P[i].ex[j]; const same = mgOpen === n && mgAt === i; mgOpen = same ? '' : n; mgAt = i; return renderExMgr(); }
   if (act === 'fold') { const n = P[i].name; mgFold.has(n) ? mgFold.delete(n) : mgFold.add(n); return renderExMgr(); }
   if (act === 'tog') {   // 부위 하나를 켜고 끄기 (최소 한 부위는 남아야 해요)
     const n = P[i].ex[j], q = P[+b.dataset.k], k = q.ex.indexOf(n);
-    if (k >= 0) { if (partsOf(n).length === 1) return toast('부위는 하나 이상 골라야 해요'); q.ex.splice(k, 1); toast(`${n}: ${q.name}에서 뺐어요`); }
+    if (k >= 0) { if (partsOf(n).length === 1) return toast('부위를 하나 이상 선택하세요'); q.ex.splice(k, 1); toast(`${n}: ${q.name}에서 뺐어요`); }
     else { q.ex.push(n); toast(`${n}: ${q.name}에도 넣었어요`); }
   }
   if (act === 'delex') {
@@ -446,7 +446,7 @@ function markTabs() {
 let homeEditing = false, homeSlot = 0;
 function renderHome() {
   $('homeEdit').textContent = homeEditing ? '완료' : '편집';
-  $('homeHelp').textContent = homeEditing ? '아래 칸을 누르고, 그 칸에 넣을 기능을 고르세요.' : '기능을 누르면 그 화면으로 가요.';
+  $('homeHelp').textContent = homeEditing ? '바꿀 칸을 누른 뒤 넣을 기능을 선택하세요.' : '원하는 기능을 선택하세요.';
   $('homePrev').hidden = !homeEditing;
   if (homeEditing) {
     const slot = i => `<button type="button" data-slot="${i}" class="${i === homeSlot ? 'on' : ''}">${ICONS[navSlots[i]]}<span>${tabNames[navSlots[i]]}</span></button>`;
@@ -593,7 +593,7 @@ $('todoList').addEventListener('click', e => {
   if (btn.dataset.act === 'memo') return openMemo(id);
   if (btn.dataset.act === 'toggle') {
     const x = store.data.todos.find(x => x.id === id); store.update('todos', id, { done: !x.done });
-    if (x.done && !x.memo) toast('완료! 글자를 누르면 메모를 쓸 수 있어요');
+    if (x.done && !x.memo) toast('완료 · 항목을 누르면 메모를 남길 수 있어요');
   }
   if (btn.dataset.act === 'del') { store.remove('todos', id); toast('삭제했어요'); }
   renderTodo();
@@ -700,7 +700,7 @@ function saveMemo(text) {
   if (!memoId) return;
   const x = store.data.todos.find(x => x.id === memoId);
   const memo = text.trim() || null;
-  if (x && (x.memo || null) !== memo) { store.update('todos', memoId, { memo }); toast(memo ? '메모를 저장했어요' : '메모를 지웠어요'); }
+  if (x && (x.memo || null) !== memo) { store.update('todos', memoId, { memo }); toast(memo ? '메모를 저장했어요' : '메모를 삭제했어요'); }
   closeMemo(); renderTodo(); if (currentView === 'cal') renderCal();
 }
 $('memoSave').addEventListener('click', () => saveMemo($('memoText').value));
@@ -769,7 +769,7 @@ $('evForm').addEventListener('submit', e => {
   // 알릴 시각 = 일정 시각(시간 없으면 오전 9시) - 미리 알릴 분
   let notify_at = null;
   if (remind === -1) {
-    if (!$('evAt').value) return toast('알림 받을 날짜와 시각을 골라 주세요');
+    if (!$('evAt').value) return toast('알림 받을 날짜와 시각을 선택하세요');
     notify_at = new Date($('evAt').value).toISOString();   // 'YYYY-MM-DDTHH:MM'은 내 폰 시간 기준으로 읽혀요
   } else if (remind !== null) {
     const [hh, mm] = (time || '09:00').split(':').map(Number);
@@ -813,7 +813,7 @@ function renderSets() {
 // 슈퍼세트로 함께 할 두 번째 종목 (없으면 '')
 let supName = '';
 function renderSupSel() {
-  $('supSel').innerHTML = `<option value="">슈퍼세트 없음 (한 종목만)</option>` + settings.parts.map(p =>
+  $('supSel').innerHTML = `<option value="">단일 종목 (슈퍼세트 없음)</option>` + settings.parts.map(p =>
     `<optgroup label="${esc(p.name)}">${p.ex.filter(n => n !== gymEx).map(n => `<option value="${esc(n)}" ${n === supName ? 'selected' : ''}>+ ${esc(n)} (슈퍼세트)</option>`).join('')}</optgroup>`).join('');
 }
 $('supSel').addEventListener('change', () => { supName = $('supSel').value; renderSets(); renderGymPicked(); });
@@ -825,7 +825,7 @@ $('setRows').addEventListener('input', e => {
 $('setRows').addEventListener('click', e => {
   const row = e.target.closest('.setrow'), b = e.target.closest('button'); if (!row || !b) return;
   const set = setDraft[+row.dataset.i];
-  if (b.dataset.act === 'del') { if (setDraft.length === 1) return toast('세트는 하나 이상 있어야 해요'); setDraft.splice(+row.dataset.i, 1); }
+  if (b.dataset.act === 'del') { if (setDraft.length === 1) return toast('세트가 하나 이상 필요해요'); setDraft.splice(+row.dataset.i, 1); }
   if (b.dataset.act === 'drop') {
     // 새 드롭 줄: 바로 앞 무게의 약 75%(2.5kg 단위)로 미리 채워 둬요
     const last = set.drops.length ? set.drops[set.drops.length - 1] : set;
@@ -890,7 +890,7 @@ function recPart(x, name = x.name) {
 }
 
 function renderGymPicked() {
-  $('gymPicked').innerHTML = !gymEx ? '<span class="meta">위에서 종목을 골라 주세요</span>'
+  $('gymPicked').innerHTML = !gymEx ? '<span class="meta">종목을 먼저 선택하세요</span>'
     : supName ? `${esc(gymEx)} + ${esc(supName)} <span class="meta">· 슈퍼세트</span>`
     : `${esc(gymEx)} <span class="meta">· ${esc(partsOf(gymEx).join('·') || partOf(gymEx))}</span>`;
 }
@@ -903,7 +903,7 @@ function renderGym() {
     `<button type="button" data-part="${i}" class="${i === gymPart ? 'on' : ''}">${esc(p.name)}</button>`).join('')
     + `<button type="button" class="small add-chip" data-add="part">+ 부위</button>`
     + `<button type="button" class="small" data-edit="1">편집</button>`;
-  $('exStep').textContent = part ? `2. ${part.name} 종목 고르기` : '2. 종목 고르기';
+  $('exStep').textContent = part ? `2. ${part.name} 종목` : '2. 종목';
   $('exChips').innerHTML = part ? part.ex.map(n =>
     `<button type="button" data-ex="${esc(n)}" class="${n === gymEx ? 'on' : ''}">${esc(n)}</button>`).join('')
     + `<button type="button" class="add-chip" data-add="ex">+ 종목</button>` : '';
@@ -924,7 +924,7 @@ function renderGym() {
   if (gymMode === 'today') {
     const list = dayOrder(all.filter(x => x.date === today()));
     $('gymList').innerHTML = timeRow(today())
-      + (list.length ? list.map(item).join('') : '<li class="empty">오늘 기록이 없어요. "날짜별"에서 지난 기록을 볼 수 있어요</li>');
+      + (list.length ? list.map(item).join('') : '<li class="empty">오늘 기록이 없어요 · 지난 기록은 \'날짜별\'에서</li>');
   } else {
     const dates = [...new Set(all.map(x => x.date).concat(gymAll || !part ? store.data.gym_times.map(x => x.date) : []))].sort().reverse().slice(0, 30);
     // 날짜마다 요약 한 줄 ("가슴·어깨 · 4종목 12세트"), 누르면 그날 기록이 펼쳐져요
@@ -1006,9 +1006,9 @@ $('addForm').addEventListener('submit', e => {
 $('gymAllBtn').addEventListener('click', () => { gymAll = !gymAll; renderGym(); });
 $('gymForm').addEventListener('submit', e => {
   e.preventDefault();
-  if (!gymEx) return toast('먼저 위에서 종목을 골라 주세요');
+  if (!gymEx) return toast('종목을 먼저 선택하세요');
   const detail = readSets();
-  if (!detail.length) return toast('횟수를 한 세트 이상 적어 주세요');
+  if (!detail.length) return toast('한 세트 이상 횟수를 입력하세요');
   // sets/reps/kg 칸은 예전 방식과 맞추려고 같이 저장해요 (세트 수, 첫 세트 횟수, 가장 무거운 무게)
   const kgs = detail.map(d => d.kg).filter(k => k != null);
   store.add('workouts', { name: gymEx, sets: detail.length, reps: detail[0].reps, kg: kgs.length ? Math.max(...kgs) : null, detail, date: $('gymDate').value || today() });
@@ -1017,7 +1017,7 @@ $('gymForm').addEventListener('submit', e => {
 $('gymList').addEventListener('click', e => {
   if (e.target.closest('[data-gtdel]')) {
     const x = gymTimeRec(e.target.closest('li.gtime').dataset.date);
-    if (x) { store.remove('gym_times', x.id); renderGym(); toast('운동 시간을 지웠어요'); }
+    if (x) { store.remove('gym_times', x.id); renderGym(); toast('운동 시간을 삭제했어요'); }
     return;
   }
   const dh = e.target.closest('[data-day]');
@@ -1060,7 +1060,7 @@ function updateClock() {
 }
 function syncTimerUI() {
   const t = store.data.timer, on = !!t;
-  $('timerBtn').textContent = on ? '공부 끝' : '공부 시작';
+  $('timerBtn').textContent = on ? '공부 종료' : '공부 시작';
   $('timerBtn').classList.toggle('stop', on);
   $('breakBtn').hidden = !on;
   $('breakBtn').textContent = t?.pausedAt ? '다시 시작' : '휴식';
@@ -1072,8 +1072,8 @@ function syncTimerUI() {
 $('breakBtn').addEventListener('click', () => {
   const t = store.data.timer; if (!t) return;
   t.breaks ??= [];
-  if (t.pausedAt) { t.breaks.push({ s: t.pausedAt, e: Date.now() }); t.pausedAt = null; toast('다시 공부 시작!'); }
-  else { t.pausedAt = Date.now(); toast('휴식 시작. 쉬는 시간은 공부 시간에서 빠져요'); }
+  if (t.pausedAt) { t.breaks.push({ s: t.pausedAt, e: Date.now() }); t.pausedAt = null; toast('다시 집중!'); }
+  else { t.pausedAt = Date.now(); toast('휴식 중 · 이 시간은 공부 시간에서 빠져요'); }
   store.save(); syncTimerUI();
 });
 $('timerBtn').addEventListener('click', () => {
@@ -1088,7 +1088,7 @@ $('timerBtn').addEventListener('click', () => {
     store.data.timer = null;
     // 시작·끝 시각도 함께 저장해서, 나중에 하루 중 언제 공부했는지 볼 수 있어요
     if (minutes >= 1) { store.add('study', { minutes, subject: t.subject || $('studySubject').value.trim(), date: ymd(new Date(t.start)), start_at: new Date(t.start).toISOString(), end_at: new Date(now).toISOString(), ...(breaks.length ? { breaks } : {}) }); toast(`${mins(minutes)} 기록했어요`); }
-    else { store.save(); toast('1분 미만은 기록하지 않아요'); }
+    else { store.save(); toast('1분 미만은 기록되지 않아요'); }
   }
   syncTimerUI(); renderStudy();
 });
@@ -1134,8 +1134,8 @@ $('studyForm').addEventListener('input', () => {
 });
 $('studyForm').addEventListener('submit', e => {
   e.preventDefault();
-  const r = manualRange(); if (!r) return toast('시작과 끝 시각을 골라 주세요');
-  const subject = $('manualSubject').value.trim(); if (!subject) return toast('공부 이름을 적어 주세요');
+  const r = manualRange(); if (!r) return toast('시작·종료 시각을 선택하세요');
+  const subject = $('manualSubject').value.trim(); if (!subject) return toast('과목을 입력해 주세요');
   if (r.minutes < 1) return toast('휴식이 공부 시간보다 길어요');
   store.add('study', { minutes: r.minutes, subject, date: r.date, start_at: r.st.toISOString(), end_at: r.en.toISOString(), ...(r.breaks.length ? { breaks: r.breaks } : {}) });
   $('studyStart').value = ''; $('studyEnd').value = ''; $('studyBreaks').innerHTML = ''; $('studyCalc').textContent = '시작과 끝을 고르면 공부 시간이 계산돼요.';
@@ -1171,7 +1171,7 @@ $('studyList').addEventListener('submit', e => {
     renaming = null; openGroup = d + '|' + to; renderStudy(); return toast('이름을 바꿨어요');
   }
   const f = e.target, id = f.dataset.id, v = n => f.elements[n].value.trim();
-  if (!v('subject')) return toast('공부 이름을 적어 주세요');
+  if (!v('subject')) return toast('과목을 입력해 주세요');
   const patch = { subject: v('subject'), date: v('date') };
   const r = withBreaks(timeRange(patch.date, v('start'), v('end')), f);
   const had = store.data.study.find(x => x.id === id)?.breaks?.length;
@@ -1180,12 +1180,12 @@ $('studyList').addEventListener('submit', e => {
     Object.assign(patch, { minutes: r.minutes, start_at: r.st.toISOString(), end_at: r.en.toISOString() });
     if (r.breaks.length || had) patch.breaks = r.breaks.length ? r.breaks : null;   // 휴식 칸은 쓸 때만 보내요
   }
-  else if (v('start') || v('end')) return toast('시작과 끝을 둘 다 넣거나 둘 다 비워 주세요');
+  else if (v('start') || v('end')) return toast('시작·종료를 모두 입력하거나 모두 비워 주세요');
   else if (+v('minutes') > 0) Object.assign(patch, { minutes: +v('minutes'), start_at: null, end_at: null }, had ? { breaks: null } : {});
-  else return toast('시간을 넣어 주세요');
+  else return toast('시간을 입력해 주세요');
   store.update('study', id, patch);
   editId = ''; openGroup = patch.date + '|' + patch.subject;   // 고친 기록이 있는 묶음을 열어 둬요
-  renderStudy(); toast('고쳤어요');
+  renderStudy(); toast('수정했어요');
 });
 $('studyList').addEventListener('click', e => {
   const dh = e.target.closest('[data-day]');
@@ -1297,8 +1297,8 @@ function renderStudy() {
         <span class="tot">${mins(total)}</span><span class="chev">›</span></button></li>` + (open ? gs.map(grpHtml).join('') : '');
   }).join('');
   $('studyList').innerHTML = html || (studyMode === 'today' && groups.length
-    ? '<li class="empty">오늘 기록이 없어요. "날짜별"에서 지난 기록을 볼 수 있어요</li>'
-    : '<li class="empty">타이머를 켜거나 직접 입력해 보세요</li>');
+    ? '<li class="empty">오늘 기록이 없어요 · 지난 기록은 \'날짜별\'에서</li>'
+    : '<li class="empty">타이머를 시작하거나 직접 기록해 보세요</li>');
   syncTimerUI();
 }
 
@@ -1374,7 +1374,7 @@ function renderStats() {
     .map(([k, v]) => `<div><b>${v}</b><span>${k}</span></div>`).join('');
   const sBars = B.map((b, i) => { const v = S.filter(x => x.date >= b.from && x.date <= b.to).reduce((a, x) => a + x.minutes, 0);
     return { v, x: xLabel(b, i), tip: `${tipDate(b)} · 공부 ${v ? mins(v) : '없음'}` }; });
-  $('stStudyChart').innerHTML = barChart('s', year ? '달마다 공부한 시간' : '날마다 공부한 시간', '', sBars, mins, '막대를 누르면 시간이 보여요');
+  $('stStudyChart').innerHTML = barChart('s', year ? '달마다 공부한 시간' : '날마다 공부한 시간', '', sBars, mins, '막대를 누르면 자세히 볼 수 있어요');
   const subj = {};
   for (const x of S) subj[x.subject || '공부'] = (subj[x.subject || '공부'] || 0) + x.minutes;
   const sRows = Object.entries(subj).sort((a, b) => b[1] - a[1]).map(([n, v]) => [n, v, `${Math.round(v / sTotal * 100)}%`]);
@@ -1425,7 +1425,7 @@ function renderLift() {
   // 많이 한 종목이 위로
   const cnt = n => store.data.workouts.filter(x => x.name === n).length;
   names.sort((a, b) => cnt(b) - cnt(a));
-  if (!names.length) { $('stLift').innerHTML = '<p class="meta">운동 기록이 생기면 종목마다 무게가 어떻게 늘었는지 보여줘요</p>'; return; }
+  if (!names.length) { $('stLift').innerHTML = '<p class="meta">운동을 기록하면 종목별 무게 변화가 여기에 그려져요</p>'; return; }
   if (!names.includes(liftEx)) liftEx = names[0];
   const pts = liftPoints(liftEx), body = pts.every(p => !p.kg);   // 무게가 없으면(맨몸) 횟수로 그려요
   const val = p => body ? p.reps : p.kg, unit = body ? '회' : 'kg';
@@ -1489,7 +1489,7 @@ function renderThink() {
   $('thTopicLabel').textContent = `2. ${label}`;
   const cnt = t => N.filter(x => x.area === thArea && x.topic === t).length;
   $('thTopics').innerHTML = topics.length ? topics.map(t => `<button type="button" data-tt="${esc(t)}" class="${t === thTopic ? 'on' : ''}">${esc(t)}${cnt(t) ? `<span class="cnt">${cnt(t)}</span>` : ''}</button>`).join('')
-    : `<span class="meta">${thArea === 'study' ? '공부 기록을 하면 과목이 여기 생겨요' : '먼저 ' + label + '를 만들어 주세요'}</span>`;
+    : `<span class="meta">${thArea === 'study' ? '공부를 기록하면 과목이 여기에 생겨요' : '먼저 ' + label + '를 만들어 주세요'}</span>`;
   $('thForm').hidden = !thTopic;
   $('thText').placeholder = thTopic ? `${thTopic}에 대한 생각이나 팁` : '';
   const list = N.filter(x => x.area === thArea && x.topic === thTopic)
@@ -1514,7 +1514,7 @@ $('thForm').addEventListener('submit', e => {
   e.preventDefault();
   const body = $('thText').value.trim(); if (!body || !thTopic) return;
   store.add('notes', { area: thArea, topic: thTopic, body, updated_at: new Date().toISOString() });
-  $('thText').value = ''; renderThink(); toast('적었어요');
+  $('thText').value = ''; renderThink(); toast('저장했어요');
 });
 $('thList').addEventListener('click', e => {
   const b = e.target.closest('[data-th]'); if (!b) return;
@@ -1523,10 +1523,10 @@ $('thList').addEventListener('click', e => {
   if (act === 'cancel') thEdit = '';
   if (act === 'save') {
     const body = b.closest('.thnote').querySelector('textarea').value.trim();
-    if (!body) return toast('비어 있어요. 지우려면 "지우기"를 눌러 주세요');
-    store.update('notes', id, { body, updated_at: new Date().toISOString() }); thEdit = ''; toast('고쳤어요');
+    if (!body) return toast('내용이 비어 있어요. 삭제하려면 "지우기"를 누르세요');
+    store.update('notes', id, { body, updated_at: new Date().toISOString() }); thEdit = ''; toast('수정했어요');
   }
-  if (act === 'del') { store.remove('notes', id); thEdit = ''; toast('지웠어요'); }
+  if (act === 'del') { store.remove('notes', id); thEdit = ''; toast('삭제했어요'); }
   renderThink();
 });
 
@@ -1594,7 +1594,7 @@ function koError(m) {
   if (/already registered/i.test(m)) return '이미 가입된 이메일이에요. 로그인해 주세요.';
   if (/Email not confirmed/i.test(m)) return '메일함에서 가입 확인 링크를 먼저 눌러 주세요.';
   if (/Password/i.test(m)) return '비밀번호는 6자 이상이어야 해요.';
-  return '문제가 생겼어요: ' + m;
+  return '오류가 발생했어요: ' + m;
 }
 
 // 오프라인에서도 열리게 하는 서비스 워커 (실제 주소에 올렸을 때만 동작)

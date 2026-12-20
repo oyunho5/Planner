@@ -13,7 +13,7 @@
 // 로그인한 상태면 뒤이어 Supabase(인터넷 서버)에도 저장합니다.
 const KEY = 'planner.v1';
 const KINDS = ['todos', 'workouts', 'study', 'events', 'gym_times', 'notes'];   // Supabase의 표 이름과 같아요
-const APP_VERSION = '2026.12.20-46';   // 고칠 때마다 올려요. 설정 화면에 보여요
+const APP_VERSION = '2026.12.20-47';   // 고칠 때마다 올려요. 설정 화면에 보여요
 const empty = () => ({ todos: [], workouts: [], study: [], events: [], gym_times: [], notes: [], timer: null });
 
 // config.js에 주소와 키가 있으면 Supabase에 연결, 없으면 null (이 기기에만 저장)
@@ -1584,7 +1584,7 @@ function renderRoutine() {
   else {
     const x = rt.steps[cur];
     $('rtNow').innerHTML = `<p class="step">지금 할 일 · ${cur + 1}단계</p><p class="rtname">${esc(x.t)}</p>
-      <p class="clock" id="rtClock">${mmss((+x.m || 0) * 60000)}</p><p class="meta" id="rtOver">${st.at ? '' : `${x.m}분 · 시작을 누르면 시간이 줄어들어요`}</p>
+      <p class="clock" id="rtClock">${mmss((+x.m || 0) * 60000)}</p><p class="meta" id="rtOver">${st.at ? '' : `${x.m}분 · 시작하면 카운트다운돼요`}</p>
       <div class="row timerbtns"><button class="btn" type="button" data-ra="skip">건너뛰기</button>
       ${st.at ? '<button class="btn primary" type="button" data-ra="done">다 했어요</button>' : '<button class="btn primary" type="button" data-ra="start">시작</button>'}</div>`;
     if (st.at) { rtClock(x, st.at); rtTick = setInterval(() => currentView === 'routine' ? rtClock(x, st.at) : clearInterval(rtTick), 1000); }
@@ -1610,7 +1610,7 @@ $('view-routine').addEventListener('click', e => {
   const b = e.target.closest('[data-ra]'); if (!b) return;
   const rt = rtNow(); if (!rt) return;
   const run = rtLoad(), { st, cur } = rtState(rt, run), act = b.dataset.ra;
-  const next = () => { const n = rt.steps.findIndex(x => !st.st[x.t]); st.step = n >= 0 ? rt.steps[n].t : ''; st.at = n >= 0 ? Date.now() : null; if (n < 0) toast(`${rt.name} 루틴 끝! 수고했어요`); };
+  const next = () => { const n = rt.steps.findIndex(x => !st.st[x.t]); st.step = n >= 0 ? rt.steps[n].t : ''; st.at = n >= 0 ? Date.now() : null; if (n < 0) toast(`${rt.name} 루틴 완료 · 수고했어요`); };
   if (act === 'start') { st.at = Date.now(); st.step = rt.steps[cur].t; }
   if (act === 'done' || act === 'skip') { st.st[rt.steps[cur].t] = act === 'done' ? 'd' : 's'; const was = !!st.at; next(); if (!was) st.at = null; }
   if (act === 'reset') { run.r[rt.name] = { st: {}, at: null, step: '' }; }
@@ -1665,13 +1665,13 @@ $('rtEdit').addEventListener('click', e => {
   const k = b.dataset.re, R = settings.routines, rt = rtNow();
   const i = +b.closest('[data-i]')?.dataset.i;
   if (k === 'up' || k === 'down') { const j = i + (k === 'up' ? -1 : 1); [rt.steps[i], rt.steps[j]] = [rt.steps[j], rt.steps[i]]; }
-  if (k === 'del') { if (rt.steps.length === 1) return toast('단계는 하나 이상 있어야 해요'); toast(`${rt.steps.splice(i, 1)[0].t} 지웠어요`); }
+  if (k === 'del') { if (rt.steps.length === 1) return toast('단계가 하나 이상 필요해요'); toast(`${rt.steps.splice(i, 1)[0].t} 삭제했어요`); }
   if (k === 'add') { let n = '새 단계', c = 2; while (rt.steps.some(x => x.t === n)) n = '새 단계 ' + c++; rt.steps.push({ t: n, m: 5 }); }
   if (k === 'newrt') { let n = '새 루틴', c = 2; while (R.some(r => r.name === n)) n = '새 루틴 ' + c++; R.push({ name: n, start: '', steps: [{ t: '첫 단계', m: 5 }] }); rtName = n; }
   if (k === 'delrt') {
-    if (R.length === 1) return toast('루틴은 하나 이상 있어야 해요');
+    if (R.length === 1) return toast('루틴이 하나 이상 필요해요');
     if (!confirm(`${rt.name} 루틴을 지울까요?`)) return;
-    R.splice(R.indexOf(rt), 1); toast(`${rt.name} 루틴을 지웠어요`); rtName = R[0].name;
+    R.splice(R.indexOf(rt), 1); toast(`${rt.name} 루틴을 삭제했어요`); rtName = R[0].name;
   }
   saveSettings(); renderRtEdit();
   if (k === 'add' || k === 'newrt') { const ins = $('rtEdit').querySelectorAll(k === 'add' ? '.rtrow input[data-re="t"]' : 'input[data-re="name"]'); const last = ins[ins.length - 1]; if (last) { last.focus(); last.select(); } }

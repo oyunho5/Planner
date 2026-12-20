@@ -202,6 +202,13 @@
       </form>
       <ul class="list" id="thList"></ul>
     </section>
+    <!-- 7) 루틴: 아침·점심·밤처럼 순서대로 하는 일 + 단계 타이머 (app.js의 renderRoutine) -->
+    <section class="view" id="view-routine" hidden>
+      <div class="subrow"><div class="chips" id="rtChips"></div><button class="btn" type="button" id="rtEditBtn">편집</button></div>
+      <p class="meta" id="rtInfo"></p>
+      <div class="card timer rtnow" id="rtNow"></div>
+      <ul class="list rtsteps" id="rtSteps"></ul>
+    </section>
     <!-- 홈(메뉴): 모든 기능 + 바로가기 편집 -->
     <section class="view" id="view-home" hidden>
       <div class="subrow"><p class="meta" id="homeHelp">기능을 누르면 그 화면으로 가요.</p><button class="btn" type="button" id="homeEdit">편집</button></div>
@@ -280,6 +287,15 @@
       <p class="meta" id="memoMeta"></p>
       <textarea id="memoText" rows="6" placeholder="뭘 했는지 자세히 적어요. 예: 수학 3단원 문제 20개, 틀린 것 4개"></textarea>
       <div class="memobtns"><button class="btn" type="button" id="memoDel">메모 지우기</button><button class="btn primary" type="button" id="memoSave">저장</button></div>
+    </div>
+  </section>
+
+  <!-- 루틴 편집 화면 (루틴 탭의 "편집" 버튼) -->
+  <section class="sheet" id="rtEditView" hidden>
+    <div class="sheet-in">
+      <div class="subrow"><h2>루틴 편집</h2><button class="btn" type="button" id="rtEditClose">닫기</button></div>
+      <p class="meta">이름과 분을 고치면 바로 저장돼요. 루틴 목록은 계정에 저장돼서 다른 기기에서도 같아요.</p>
+      <div id="rtEdit"></div>
     </div>
   </section>
 

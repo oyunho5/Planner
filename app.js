@@ -12,8 +12,9 @@
 // 데이터는 항상 이 기기(localStorage)에 먼저 저장해서 화면이 바로 바뀌고,
 // 로그인한 상태면 뒤이어 Supabase(인터넷 서버)에도 저장합니다.
 const KEY = 'planner.v1';
+const OKEY = 'planner.outbox';   // 서버에 아직 못 보낸 기록 목록 (이 기기에만)
 const KINDS = ['todos', 'workouts', 'study', 'events', 'gym_times', 'notes'];   // Supabase의 표 이름과 같아요
-const APP_VERSION = '2026.12.20-46';   // 고칠 때마다 올려요. 설정 화면에 보여요
+const APP_VERSION = '2026.12.20-49';   // 고칠 때마다 올려요. 설정 화면에 보여요
 const empty = () => ({ todos: [], workouts: [], study: [], events: [], gym_times: [], notes: [], timer: null });
 
 // config.js에 주소와 키가 있으면 Supabase에 연결, 없으면 null (이 기기에만 저장)
@@ -34,28 +35,49 @@ const store = {
     try { localStorage.setItem(KEY, JSON.stringify(this.data)); }
     catch (e) { toast('이 브라우저에서는 저장이 안 돼요'); }
   },
-  // 서버에 보내는 일. 실패해도 이 기기에는 남아 있어요.
-  async cloud(promise) {
-    if (!db || !user) return;
+  // 서버에 보내는 일. 실패해도 이 기기에는 남아 있고, '보낼 목록'에 적어 뒀다가 다시 보내요.
+  // (예전에는 실패하면 그대로 끝이라, 폰에만 있고 PC에는 안 보이는 기록이 생겼어요)
+  outbox: (() => { try { return JSON.parse(localStorage.getItem(OKEY)) || []; } catch (e) { return []; } })(),
+  saveOutbox() { try { localStorage.setItem(OKEY, JSON.stringify(this.outbox)); } catch (e) {} },
+  queue(kind, id, del) {
+    this.outbox = this.outbox.filter(o => !(o.kind === kind && o.id === id));
+    this.outbox.push({ kind, id, del: !!del }); this.saveOutbox();
+  },
+  async cloud(promise, kind, id, del) {
+    if (!db || !user) { if (db && kind) this.queue(kind, id, del); return; }
     const { error } = await promise;
-    if (error) { console.error(error); toast('서버 저장 실패. 인터넷을 확인해 주세요'); }
+    if (error) { console.error(error); if (kind) this.queue(kind, id, del); toast('서버 저장 실패. 다음에 다시 보낼게요'); }
+  },
+  // 못 보낸 기록을 다시 보내요. 고친 기록도 지금 이 기기에 있는 모습 그대로 통째로 보내요.
+  async flush() {
+    if (!db || !user || !this.outbox.length) return;
+    const left = [];
+    for (const o of this.outbox) {
+      const x = o.del ? null : this.data[o.kind]?.find(x => x.id === o.id);
+      if (!o.del && !x) continue;   // 이미 지운 기록이면 보낼 필요 없어요
+      const { error } = o.del ? await db.from(o.kind).delete().eq('id', o.id) : await db.from(o.kind).upsert(x);
+      if (error) { console.error('outbox', o, error); left.push(o); }
+    }
+    this.outbox = left; this.saveOutbox();
   },
   add(kind, item) {
     item.id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
     this.data[kind].unshift(item); this.save();
-    if (db) this.cloud(db.from(kind).insert(item));
+    if (db) this.cloud(db.from(kind).insert(item), kind, item.id);
   },
   remove(kind, id) {
     this.data[kind] = this.data[kind].filter(x => x.id !== id); this.save();
-    if (db) this.cloud(db.from(kind).delete().eq('id', id));
+    if (db) this.cloud(db.from(kind).delete().eq('id', id), kind, id, true);
   },
   update(kind, id, patch) {
     const x = this.data[kind].find(x => x.id === id); if (x) Object.assign(x, patch); this.save();
-    if (db) this.cloud(db.from(kind).update(patch).eq('id', id));
+    if (db) this.cloud(db.from(kind).update(patch).eq('id', id), kind, id);
   },
   // 서버에서 내 데이터를 전부 받아와 이 기기 데이터를 바꿉니다. (다른 기기에서 쓴 것 반영)
   async pull() {
-    if (!db || !user) return;
+    if (!db || !user) return false;
+    await this.flush();   // 먼저 못 보낸 것부터 보내요
+    const before = JSON.stringify(KINDS.map(k => this.data[k]));
     const res = await Promise.all(KINDS.map(k => db.from(k).select('*').order('created_at', { ascending: false })));
     // 표마다 따로 확인해요. 한 표가 없어도(예: events 표를 아직 안 만듦) 나머지는 받아와요.
     const ok = KINDS.filter((k, i) => !res[i].error && Array.isArray(res[i].data));
@@ -63,17 +85,28 @@ const store = {
     if (!ok.includes('events') && ok.length) toast('일정 표가 아직 없어요. supabase.sql의 4번을 실행해 주세요');
     else if (!ok.includes('gym_times') && ok.length) toast('운동 시간 표가 아직 없어요. supabase.sql의 11번을 실행해 주세요');
     else if (!ok.includes('notes') && ok.length) toast('생각 표가 아직 없어요. supabase.sql의 13번을 실행해 주세요');
-    if (!ok.length) { toast('서버에서 불러오지 못했어요'); return; }
+    if (!ok.length) { toast('서버에서 불러오지 못했어요'); return false; }
     const cloudEmpty = ok.every(k => res[KINDS.indexOf(k)].data.length === 0);
     const localHas = ok.some(k => this.data[k].length);
     if (cloudEmpty && localHas) {
       // 처음 로그인: 이 기기에 있던 기록을 서버로 올립니다
       await Promise.all(ok.filter(k => this.data[k].length).map(k => this.cloud(db.from(k).upsert(this.data[k]))));
       toast('이 기기의 기록을 계정에 올렸어요');
-      return;
+      return false;
     }
-    ok.forEach(k => this.data[k] = res[KINDS.indexOf(k)].data.map(({ user_id, created_at, ...row }) => row));
+    ok.forEach(k => {
+      const remote = res[KINDS.indexOf(k)].data.map(({ user_id, created_at, ...row }) => row);
+      // 아직 못 보낸 기록은 서버 것으로 덮어쓰지 않고 이 기기 것을 지켜요 (다음에 다시 보내요)
+      const wait = this.outbox.filter(o => o.kind === k);
+      if (!wait.length) return (this.data[k] = remote);
+      const gone = new Set(wait.filter(o => o.del).map(o => o.id));
+      const mine = new Map(wait.filter(o => !o.del).map(o => [o.id, this.data[k].find(x => x.id === o.id)]).filter(e => e[1]));
+      const merged = remote.filter(x => !gone.has(x.id)).map(x => mine.get(x.id) || x);
+      for (const [id, x] of mine) if (!merged.some(r => r.id === id)) merged.unshift(x);
+      this.data[k] = merged;
+    });
     this.save();
+    return JSON.stringify(KINDS.map(k => this.data[k])) !== before;   // 바뀐 게 있으면 true
   }
 };
 
@@ -1720,8 +1753,10 @@ if (!db) {
     $('loginMsg').textContent = '';
   });
   $('logoutBtn').addEventListener('click', async () => {
+    await store.flush();   // 못 보낸 기록이 있으면 나가기 전에 한 번 더 보내요
+    if (store.outbox.length && !confirm(`아직 서버에 못 보낸 기록이 ${store.outbox.length}개 있어요. 그래도 로그아웃할까요?`)) return;
     await db.auth.signOut();
-    store.data = empty(); store.save();   // 이 기기에 남은 기록 지우기 (서버에는 그대로 있어요)
+    store.data = empty(); store.save(); store.outbox = []; store.saveOutbox();   // 이 기기에 남은 기록 지우기 (서버에는 그대로 있어요)
     $('settingsView').hidden = true;
   });
   // 로그인 상태가 바뀔 때마다 (앱 시작, 로그인, 로그아웃) 실행됩니다
@@ -1731,10 +1766,23 @@ if (!db) {
     showApp(!!user);
     if (user && user.id !== was) setTimeout(async () => { await Promise.all([store.pull(), syncSettings()]); render[currentView](); }, 0);
   });
-  // 앱으로 다시 돌아올 때마다 다른 기기에서 바뀐 것 받아오기
-  document.addEventListener('visibilitychange', async () => {
-    if (document.visibilityState === 'visible' && user) { await Promise.all([store.pull(), syncSettings()]); render[currentView](); }
-  });
+  // 다른 기기에서 바뀐 것 받아오기: 앱으로 돌아올 때, PC에서 창을 다시 누를 때, 인터넷이 다시 연결될 때,
+  // 그리고 화면을 켜 둔 동안 1분마다. (예전에는 탭을 숨겼다 다시 열 때만 받아와서, PC 창을 켜 둔 채면 안 바뀌었어요)
+  let pulling = false, lastPull = 0;
+  async function refresh(force) {
+    if (!user || pulling || document.visibilityState !== 'visible') return;
+    if (!force && Date.now() - lastPull < 10000) return;   // 너무 자주는 안 해요
+    pulling = true; lastPull = Date.now();
+    try {
+      const sBefore = JSON.stringify(settings);
+      const [changed] = await Promise.all([store.pull(), syncSettings()]);
+      if (changed || JSON.stringify(settings) !== sBefore) render[currentView]();   // 바뀐 게 있을 때만 다시 그려요 (쓰는 중인 글이 안 날아가게)
+    } finally { pulling = false; }
+  }
+  document.addEventListener('visibilitychange', () => refresh(true));
+  window.addEventListener('focus', () => refresh());
+  window.addEventListener('online', () => refresh(true));
+  setInterval(() => refresh(), 60000);
 }
 function koError(m) {
   if (/Invalid login/i.test(m)) return '이메일 또는 비밀번호가 틀렸어요.';

@@ -14,7 +14,7 @@
 const KEY = 'planner.v1';
 const OKEY = 'planner.outbox';   // 서버에 아직 못 보낸 기록 목록 (이 기기에만)
 const KINDS = ['todos', 'workouts', 'study', 'events', 'gym_times', 'notes'];   // Supabase의 표 이름과 같아요
-const APP_VERSION = '2026.12.20-49';   // 고칠 때마다 올려요. 설정 화면에 보여요
+const APP_VERSION = '2026.12.20-50';   // 고칠 때마다 올려요. 설정 화면에 보여요
 const empty = () => ({ todos: [], workouts: [], study: [], events: [], gym_times: [], notes: [], timer: null });
 
 // config.js에 주소와 키가 있으면 Supabase에 연결, 없으면 null (이 기기에만 저장)
@@ -143,8 +143,9 @@ const defaultRoutines = () => [
   { name: '점심', start: '12:30', steps: [{ t: '점심 먹기', m: 30 }, { t: '산책', m: 10 }, { t: '오후 할 일 확인', m: 5 }] },
   { name: '밤', start: '22:30', steps: [{ t: '씻기', m: 15 }, { t: '내일 할 일 적기', m: 5 }, { t: '일기 쓰기', m: 10 }, { t: '휴대폰 내려놓기', m: 5 }] }
 ];
-let settings = { theme: 'system', accent: '', head: '', parts: defaultParts(), cats: defaultCats(), routines: defaultRoutines() };
+let settings = { theme: 'system', accent: '', head: '', parts: defaultParts(), cats: defaultCats(), routines: defaultRoutines(), ddays: [] };
 try { settings = { ...settings, ...JSON.parse(localStorage.getItem(SKEY)) }; } catch (e) {}
+if (!Array.isArray(settings.ddays)) settings.ddays = [];   // D-day 목록 [{ name, date }]
 // 예전 설정에 복근·하체 부위가 없으면 한 번만 넣어 줘요 (지운 뒤 다시 생기지 않게 표시)
 if (!settings.partsV2) {
   for (const p of defaultParts().slice(3)) if (!settings.parts.some(q => q.name === p.name)) settings.parts.push(p);
@@ -152,9 +153,9 @@ if (!settings.partsV2) {
   try { localStorage.setItem(SKEY, JSON.stringify(settings)); } catch (e) {}
 }
 // 부위·종목·분류(shared)는 계정에도 저장해서 모든 기기가 같게 봐요. 화면 색·모드는 기기마다 따로예요.
-const sharedJSON = () => JSON.stringify({ parts: settings.parts, cats: settings.cats, routines: settings.routines });
+const sharedJSON = () => JSON.stringify({ parts: settings.parts, cats: settings.cats, routines: settings.routines, ddays: settings.ddays });
 if (settings.savedAt == null)   // 예전 버전에서 고친 적이 있으면 1, 기본 그대로면 0
-  settings.savedAt = sharedJSON() === JSON.stringify({ parts: defaultParts(), cats: defaultCats(), routines: defaultRoutines() }) ? 0 : 1;
+  settings.savedAt = sharedJSON() === JSON.stringify({ parts: defaultParts(), cats: defaultCats(), routines: defaultRoutines(), ddays: [] }) ? 0 : 1;
 let lastShared = sharedJSON(), pushTimer;
 function saveSettings() {
   const now = sharedJSON();
@@ -163,7 +164,7 @@ function saveSettings() {
 }
 async function pushSettings() {
   if (!db || !user) return;
-  const { error } = await db.from('user_settings').upsert({ user_id: user.id, data: { parts: settings.parts, cats: settings.cats, routines: settings.routines, savedAt: settings.savedAt } });
+  const { error } = await db.from('user_settings').upsert({ user_id: user.id, data: { parts: settings.parts, cats: settings.cats, routines: settings.routines, ddays: settings.ddays, savedAt: settings.savedAt } });
   if (error) console.error('settings push', error);
 }
 function mergeShared(remote) {
@@ -174,6 +175,7 @@ function mergeShared(remote) {
   }
   for (const rc of remote.cats || []) if (!settings.cats.some(c => c.name === rc.name)) settings.cats.push(rc);
   for (const rr of remote.routines || []) if (!settings.routines.some(r => r.name === rr.name)) settings.routines.push(rr);
+  for (const rd of remote.ddays || []) if (!settings.ddays.some(d => d.name === rd.name && d.date === rd.date)) settings.ddays.push(rd);
 }
 // 처음 맞춘 뒤에는: 서버와 비교해서 더 최근에 고친 쪽으로 맞춰요
 async function syncSettings() {
@@ -191,10 +193,12 @@ async function syncSettings() {
   if (!remote || (settings.savedAt || 0) > (remote.savedAt || 0)) return pushSettings();
   // 예전 버전이 저장한 서버 데이터에는 루틴이 없어요 → 그럴 땐 이 기기 루틴을 그대로 둬요
   const rRoutines = Array.isArray(remote.routines) ? remote.routines : settings.routines;
-  if ((remote.savedAt || 0) > (settings.savedAt || 0) || sharedJSON() !== JSON.stringify({ parts: remote.parts, cats: remote.cats, routines: rRoutines })) {
+  const rDdays = Array.isArray(remote.ddays) ? remote.ddays : settings.ddays;   // D-day도 마찬가지
+  if ((remote.savedAt || 0) > (settings.savedAt || 0) || sharedJSON() !== JSON.stringify({ parts: remote.parts, cats: remote.cats, routines: rRoutines, ddays: rDdays })) {
     if (Array.isArray(remote.parts) && remote.parts.length) settings.parts = remote.parts;
     if (Array.isArray(remote.cats) && remote.cats.length) settings.cats = remote.cats;
     settings.routines = rRoutines;
+    settings.ddays = rDdays;
     settings.savedAt = remote.savedAt || 0; lastShared = sharedJSON();
     try { localStorage.setItem(SKEY, JSON.stringify(settings)); } catch (e) {}
   }
@@ -224,10 +228,9 @@ function renderSettings() {
   $('iconPrev').src = localStorage.getItem(IKEY) || 'icon-180.png';
   renderPush();
 }
-$('settingsBtn').addEventListener('click', () => { renderSettings(); $('settingsView').hidden = false; });
-$('settingsClose').addEventListener('click', () => $('settingsView').hidden = true);
+// 오른쪽 위 톱니 버튼 → 편집 화면 (기능 목록 + 바로가기 + 설정)
+$('settingsBtn').addEventListener('click', () => { homeEditing = false; showView('edit'); });
 $('settingsView').addEventListener('click', e => {
-  if (e.target === $('settingsView')) return $('settingsView').hidden = true;   // 바깥 어두운 부분 누르면 닫기
   const t = e.target.closest('[data-t]'); if (t) settings.theme = t.dataset.t;
   const c = e.target.closest('button[data-c]'); if (c) settings[c.dataset.k] = c.dataset.c;
   if (e.target.id === 'resetColors') { settings.accent = ''; settings.head = ''; }
@@ -449,7 +452,7 @@ $('exMgr').addEventListener('click', e => {
 });
 
 // ---------- 화면 전환 (아래 탭) ----------
-const titles = { home: 'MENU', todo: '할 일', cal: '캘린더', gym: '운동', study: '공부 시간', stats: '통계', think: '생각', routine: '루틴' };
+const titles = { home: '홈', edit: '편집', todo: '할 일', cal: '캘린더', gym: '운동', study: '공부 시간', stats: '통계', think: '생각', routine: '루틴' };
 // 아래 탭 이름(짧게)과 아이콘
 const tabNames = { todo: '할 일', cal: '캘린더', gym: '운동', study: '공부', stats: '통계', think: '생각', routine: '루틴' };
 const ICONS = {
@@ -486,10 +489,11 @@ function markTabs() {
   $('tabs').querySelector('.home').classList.toggle('on', !navSlots.includes(currentView));   // 메뉴 화면이거나 바로가기에 없는 화면
 }
 
-// ---------- 홈 메뉴 ----------
+// ---------- 편집 화면: 모든 기능 + 바로가기 바꾸기 (+ 아래에 설정) ----------
 let homeEditing = false, homeSlot = 0;
-function renderHome() {
-  $('homeEdit').textContent = homeEditing ? '완료' : '편집';
+function renderEdit() {
+  renderSettings();
+  $('homeEdit').textContent = homeEditing ? '완료' : '바로가기 바꾸기';
   $('homeHelp').textContent = homeEditing ? '아래 칸을 누르고, 그 칸에 넣을 기능을 고르세요.' : '기능을 누르면 그 화면으로 가요.';
   $('homePrev').hidden = !homeEditing;
   if (homeEditing) {
@@ -502,10 +506,10 @@ function renderHome() {
     return `<button type="button" data-v="${v}" class="${cls}">${ICONS[v]}<span>${titles[v]}</span>${tag}</button>`;
   }).join('');
 }
-$('view-home').addEventListener('click', e => {
-  if (e.target.id === 'homeEdit') { homeEditing = !homeEditing; homeSlot = 0; renderHome(); return; }
+$('view-edit').addEventListener('click', e => {
+  if (e.target.id === 'homeEdit') { homeEditing = !homeEditing; homeSlot = 0; renderEdit(); return; }
   const s = e.target.closest('button[data-slot]');
-  if (s) { homeSlot = +s.dataset.slot; renderHome(); return; }
+  if (s) { homeSlot = +s.dataset.slot; renderEdit(); return; }
   const b = e.target.closest('#homeGrid button[data-v]'); if (!b) return;
   if (homeEditing) {
     const v = b.dataset.v, old = navSlots.indexOf(v);
@@ -513,15 +517,135 @@ $('view-home').addEventListener('click', e => {
     navSlots[homeSlot] = v;
     saveNav(); renderTabs();
     homeSlot = (homeSlot + 1) % 4;   // 다음 칸으로 넘어가요
-    renderHome();
+    renderEdit();
   } else showView(b.dataset.v);
+});
+
+// ---------- 홈: 오늘 한눈에 보기 ----------
+// 새 기능은 D-day와 메모뿐이고, 나머지 칸은 있던 기록(할 일, 공부 타이머, 루틴)을 그대로 보여 줘요.
+function greeting() { const h = new Date().getHours(); return h < 5 ? '좋은 밤이에요' : h < 12 ? '좋은 아침이에요' : h < 18 ? '좋은 오후예요' : '좋은 저녁이에요'; }
+// 이번 주 월요일 ~ 일요일 날짜
+function weekDates() { const off = (new Date().getDay() + 6) % 7, mon = addDays(today(), -off); return [0, 1, 2, 3, 4, 5, 6].map(i => addDays(mon, i)); }
+const HOME_TODOS = 3;   // 홈에는 할 일을 3개까지만 (한 화면에 다 들어가게)
+const dLabel = date => { const n = Math.round((parse(date) - parse(today())) / 86400000); return n === 0 ? 'D-DAY' : n > 0 ? `D-${n}` : `D+${-n}`; };
+// 가장 가까운 D-day: 아직 안 온 것 중 제일 빠른 것, 없으면 가장 최근에 지난 것
+function nextDday() {
+  const t = today(), L = [...settings.ddays].sort((a, b) => a.date.localeCompare(b.date));
+  return L.find(d => d.date >= t) || L[L.length - 1] || null;
+}
+const lastSubject = () => { const S = store.data.study; return store.data.timer?.subject || (S.length ? S[S.length - 1].subject || '' : ''); };
+function renderHome() {
+  const t = today(), W = weekDates();
+  // 1) 오늘 할 일: 오늘 날짜 + 밀린 일. 안 한 일이 먼저
+  const todos = store.data.todos.filter(x => x.date === t || (!x.done && x.date < t))
+    .sort((a, b) => a.done - b.done || a.date.localeCompare(b.date));
+  const nDone = todos.filter(x => x.done).length, more = todos.length - HOME_TODOS;
+  const todoRows = todos.slice(0, HOME_TODOS).map(x => `<li class="${x.done ? 'done' : ''}" data-id="${esc(x.id)}">
+      <button class="check" data-hb="toggle" aria-label="완료 표시"></button><span class="txt">${esc(x.text)}</span>${x.date < t && !x.done ? '<span class="meta">밀림</span>' : ''}</li>`).join('');
+  // 2) 집중 타이머 = 공부 타이머
+  const tm = store.data.timer, subj = lastSubject();
+  // 3) D-day
+  const dd = nextDday();
+  // 4) 이번 주 완료율: 날짜마다 (완료한 할 일 ÷ 그날 할 일)
+  let wDone = 0, wAll = 0;
+  const bars = W.map(d => {
+    const L = store.data.todos.filter(x => x.date === d), k = L.filter(x => x.done).length;
+    wDone += k; wAll += L.length;
+    const r = L.length ? k / L.length : 0;
+    return `<span class="${d === t ? 'now' : ''}${d > t ? ' later' : ''}" title="${md(d)} ${L.length ? Math.round(r * 100) + '%' : '할 일 없음'}"><i style="--h:${Math.max(r * 100, 6)}%;opacity:${L.length ? 1 : .25}"></i><em>${'월화수목금토일'[W.indexOf(d)]}</em></span>`;
+  }).join('');
+  // 5) 습관 = 루틴. 칸이 진할수록 그날 단계를 많이 한 거예요 (이 기기 기록)
+  const log = rtLogGet(), run = rtLoad();
+  const todayFrac = rt => { const st = run.r[rt.name]?.st || {}; return rt.steps.length ? rt.steps.filter(x => st[x.t] === 'd').length / rt.steps.length : 0; };
+  const habits = settings.routines.slice(0, 3).map(rt => `<div class="hb"><span>${esc(rt.name)}</span>${W.map(d => {
+      const f = d === t ? todayFrac(rt) : d < t ? (log[d]?.[rt.name] || 0) : 0;
+      return `<i class="${f >= 1 ? 'full' : f > 0 ? 'part' : ''}"></i>`;
+    }).join('')}</div>`).join('');
+  // 6) 메모: 가장 최근 메모 + 바로 적기
+  const memos = store.data.notes.filter(x => x.area === 'memo').sort((a, b) => (b.updated_at || '').localeCompare(a.updated_at || ''));
+  const last = memos[0];
+
+  $('bento').innerHTML = `
+    <div class="bn wide bn-todo">
+      <button type="button" class="bnhead" data-go="todo"><b>오늘 할 일</b><span class="meta">${nDone} / ${todos.length} 완료${more > 0 ? ` · ${more}개 더` : ''} ›</span></button>
+      <ul class="bnlist">${todoRows || '<li class="empty">오늘 할 일이 없어요. 눌러서 추가해요</li>'}</ul>
+    </div>
+    <div class="bn bn-timer ${tm ? 'on' : ''}">
+      <button type="button" class="bnhead" data-go="study"><b>집중 타이머</b><span>›</span></button>
+      <p class="bnclock ${tm?.pausedAt ? 'paused' : ''}" id="bnClock">00:00:00</p>
+      <div class="bnrow"><button class="btn" type="button" data-hb="timer">${tm ? '끝' : '시작'}</button><span class="meta">${tm?.pausedAt ? '휴식 중' : esc(subj) || '공부'}</span></div>
+    </div>
+    <button type="button" class="bn bn-dday" data-hb="dday">
+      <b>${dd ? esc(dd.name) + '까지' : 'D-day'}</b>
+      <span class="big">${dd ? dLabel(dd.date) : '+ 추가'}</span>
+      <span class="meta">${dd ? pretty(dd.date) + (settings.ddays.length > 1 ? ` · 외 ${settings.ddays.length - 1}개` : '') : '시험, 전역, 약속...'}</span>
+    </button>
+    <button type="button" class="bn bn-rate" data-go="todo">
+      <span class="bnhead"><b>이번 주 완료율</b><span class="meta">${wAll ? Math.round(wDone / wAll * 100) + '%' : '-'}</span></span>
+      <span class="wbars">${bars}</span>
+    </button>
+    <button type="button" class="bn bn-habit" data-go="routine">
+      <span class="bnhead"><b>습관</b><span class="meta">루틴 ›</span></span>
+      <span class="hbs">${habits || '<span class="meta">루틴 탭에서 만들어요</span>'}</span>
+    </button>
+    <form class="bn wide bn-memo" id="bnMemo">
+      <button type="button" class="bnhead" data-go="memo"><b>메모</b><span class="meta">${memos.length ? `생각 탭에 ${memos.length}개 ›` : '생각 탭에 쌓여요 ›'}</span></button>
+      ${last ? `<p class="bnmemo">${esc(last.body)}</p>` : ''}
+      <div class="bnrow"><input id="bnMemoText" placeholder="떠오른 걸 적어요" autocomplete="off" aria-label="메모"><button class="btn primary" type="submit">적기</button></div>
+    </form>`;
+  updateClock();
+}
+$('bento').addEventListener('click', e => {
+  const h = e.target.closest('[data-hb]');
+  if (h) {
+    const k = h.dataset.hb;
+    if (k === 'toggle') {
+      const id = h.closest('li[data-id]').dataset.id, x = store.data.todos.find(x => x.id === id);
+      store.update('todos', id, { done: !x.done }); if (!x.done) toast('완료!');
+    }
+    if (k === 'timer') toggleStudy(lastSubject());
+    if (k === 'dday') return openDday();
+    return renderHome();
+  }
+  const g = e.target.closest('[data-go]'); if (!g) return;
+  if (g.dataset.go === 'memo') { thArea = 'memo'; thEdit = ''; return showView('think'); }
+  showView(g.dataset.go);
+});
+$('bento').addEventListener('submit', e => {
+  e.preventDefault();
+  const body = $('bnMemoText').value.trim(); if (!body) return;
+  store.add('notes', { area: 'memo', topic: MEMO_TOPIC, body, updated_at: new Date().toISOString() });
+  renderHome(); toast('적었어요. 생각 탭 "메모"에도 있어요');
+});
+
+// D-day 편집 (계정에 저장돼서 모든 기기가 같아요)
+function renderDday() {
+  const L = [...settings.ddays].sort((a, b) => a.date.localeCompare(b.date));
+  $('ddayList').innerHTML = L.length ? L.map(d => `<li data-i="${settings.ddays.indexOf(d)}"><span class="main"><span class="txt">${esc(d.name)}</span><span class="meta">${pretty(d.date)}</span></span>
+      <b class="dd">${dLabel(d.date)}</b><button class="del" type="button" data-dd="del" aria-label="삭제">×</button></li>`).join('')
+    : '<li class="empty">아직 D-day가 없어요</li>';
+}
+function openDday() { $('ddayDate').value = ''; renderDday(); $('ddayView').hidden = false; }
+function closeDday() { $('ddayView').hidden = true; if (currentView === 'home') renderHome(); }
+$('ddayClose').addEventListener('click', closeDday);
+$('ddayView').addEventListener('click', e => {
+  if (e.target === $('ddayView')) return closeDday();
+  const b = e.target.closest('[data-dd="del"]'); if (!b) return;
+  settings.ddays.splice(+b.closest('li').dataset.i, 1); saveSettings(); renderDday(); toast('삭제했어요');
+});
+$('ddayForm').addEventListener('submit', e => {
+  e.preventDefault();
+  const name = $('ddayName').value.trim(), date = $('ddayDate').value; if (!name || !date) return;
+  settings.ddays.push({ name, date }); saveSettings();
+  $('ddayName').value = ''; renderDday(); toast('추가했어요');
 });
 
 function showView(v) {
   currentView = v;
   document.querySelectorAll('.view').forEach(s => s.hidden = s.id !== 'view-' + v);
   markTabs();
-  $('viewTitle').textContent = titles[v];
+  $('viewTitle').textContent = v === 'home' ? greeting() : titles[v];
+  document.querySelector('.top').classList.toggle('compact', v === 'home');   // 홈은 머리띠를 조금 작게 (한 화면에 다 보이게)
   render[v]();
   try { localStorage.setItem('planner.tab', v); } catch (e) {}
 }
@@ -1099,8 +1223,9 @@ const restMs = (t, now) => (t.breaks || []).reduce((a, b) => a + (b.e - b.s), 0)
 function updateClock() {
   const t = store.data.timer, now = Date.now();
   $('clock').textContent = t ? fmt(now - t.start - restMs(t, now)) : '00:00:00';
+  const hc = $('bnClock'); if (hc) hc.textContent = t ? fmt(now - t.start - restMs(t, now)) : '00:00:00';
   $('breakInfo').hidden = !(t && (t.pausedAt || t.breaks?.length));
-  if (t) $('breakInfo').textContent = t.pausedAt ? `휴식 중 ${fmt(now - t.pausedAt)} · 총 휴식 ${mins(Math.round(restMs(t, now) / 60000))}` : `휴식 ${t.breaks.length}번 · ${mins(Math.round(restMs(t, now) / 60000))}`;
+  if (t && !$('breakInfo').hidden) $('breakInfo').textContent = t.pausedAt ? `휴식 중 ${fmt(now - t.pausedAt)} · 총 휴식 ${mins(Math.round(restMs(t, now) / 60000))}` : `휴식 ${t.breaks.length}번 · ${mins(Math.round(restMs(t, now) / 60000))}`;
 }
 function syncTimerUI() {
   const t = store.data.timer, on = !!t;
@@ -1120,10 +1245,12 @@ $('breakBtn').addEventListener('click', () => {
   else { t.pausedAt = Date.now(); toast('휴식 시작. 쉬는 시간은 공부 시간에서 빠져요'); }
   store.save(); syncTimerUI();
 });
-$('timerBtn').addEventListener('click', () => {
+$('timerBtn').addEventListener('click', () => toggleStudy($('studySubject').value.trim()));
+// 공부 타이머 시작/끝 (공부 탭 버튼과 홈의 집중 타이머 칸이 같이 써요)
+function toggleStudy(subject) {
   const t = store.data.timer;
   if (!t) {
-    store.data.timer = { start: Date.now(), subject: $('studySubject').value.trim() }; store.save();
+    store.data.timer = { start: Date.now(), subject }; store.save();
   } else {
     const now = Date.now();
     if (t.pausedAt) { (t.breaks ??= []).push({ s: t.pausedAt, e: now }); t.pausedAt = null; }   // 쉬던 중에 끝내면 거기까지 휴식
@@ -1131,11 +1258,11 @@ $('timerBtn').addEventListener('click', () => {
     const breaks = (t.breaks || []).filter(b => b.e - b.s >= 60000).map(b => ({ s: new Date(b.s).toISOString(), e: new Date(b.e).toISOString() }));
     store.data.timer = null;
     // 시작·끝 시각도 함께 저장해서, 나중에 하루 중 언제 공부했는지 볼 수 있어요
-    if (minutes >= 1) { store.add('study', { minutes, subject: t.subject || $('studySubject').value.trim(), date: ymd(new Date(t.start)), start_at: new Date(t.start).toISOString(), end_at: new Date(now).toISOString(), ...(breaks.length ? { breaks } : {}) }); toast(`${mins(minutes)} 기록했어요`); }
+    if (minutes >= 1) { store.add('study', { minutes, subject: t.subject || subject, date: ymd(new Date(t.start)), start_at: new Date(t.start).toISOString(), end_at: new Date(now).toISOString(), ...(breaks.length ? { breaks } : {}) }); toast(`${mins(minutes)} 기록했어요`); }
     else { store.save(); toast('1분 미만은 기록하지 않아요'); }
   }
-  syncTimerUI(); renderStudy();
-});
+  syncTimerUI(); if (currentView === 'study') renderStudy();
+}
 // 직접 추가: 날짜 + 시작 시각 + 끝 시각 → 공부한 분은 자동 계산
 // 끝이 시작보다 이르면 자정을 넘긴 걸로 봐요 (예: 23:00 → 01:00 = 2시간)
 function manualRange() { return withBreaks(timeRange($('studyDate').value || today(), $('studyStart').value, $('studyEnd').value), $('studyForm')); }
@@ -1507,11 +1634,13 @@ $('view-stats').addEventListener('change', e => { if (e.target.id === 'liftSel')
 
 // ---------- 3-6) 생각 (팁·메모) ----------
 // 메모 하나 = { area: 'todo'|'cal'|'gym'|'study', topic: 분류/부위/과목 이름, body: 글, updated_at }
-const AREAS = [['todo', '할 일', '분류'], ['cal', '캘린더', '분류'], ['gym', '운동', '부위'], ['study', '공부', '과목']];
+const AREAS = [['memo', '메모', ''], ['todo', '할 일', '분류'], ['cal', '캘린더', '분류'], ['gym', '운동', '부위'], ['study', '공부', '과목']];
+const MEMO_TOPIC = '홈 메모';   // 홈의 메모 칸에서 쓴 글은 생각 탭 "메모"에 이 이름으로 쌓여요
 let thArea = 'gym', thTopic = '', thEdit = '';
 try { thArea = localStorage.getItem('planner.thArea') || 'gym'; } catch (e) {}
 // 고를 수 있는 칸: 할 일·캘린더는 분류, 운동은 부위, 공부는 기록에 있는 과목 이름 (+ 메모가 남아 있는 옛 이름)
 function thTopics(area) {
+  if (area === 'memo') return [MEMO_TOPIC];
   const base = area === 'gym' ? settings.parts.map(p => p.name)
     : area === 'study' ? store.data.study.map(x => x.subject || '공부')
     : settings.cats.map(c => c.name);
@@ -1531,11 +1660,12 @@ function renderThink() {
   const topics = thTopics(thArea);
   if (!topics.includes(thTopic)) thTopic = topics[0] || '';
   $('thTopicLabel').textContent = `2. ${label}`;
+  $('thTopicLabel').hidden = $('thTopics').hidden = thArea === 'memo';   // 메모는 고를 칸이 하나뿐이라 숨겨요
   const cnt = t => N.filter(x => x.area === thArea && x.topic === t).length;
   $('thTopics').innerHTML = topics.length ? topics.map(t => `<button type="button" data-tt="${esc(t)}" class="${t === thTopic ? 'on' : ''}">${esc(t)}${cnt(t) ? `<span class="cnt">${cnt(t)}</span>` : ''}</button>`).join('')
     : `<span class="meta">${thArea === 'study' ? '공부 기록을 하면 과목이 여기 생겨요' : '먼저 ' + label + '를 만들어 주세요'}</span>`;
   $('thForm').hidden = !thTopic;
-  $('thText').placeholder = thTopic ? `${thTopic}에 대한 생각이나 팁` : '';
+  $('thText').placeholder = thArea === 'memo' ? '떠오른 걸 적어요 (홈의 메모 칸에서도 쓸 수 있어요)' : thTopic ? `${thTopic}에 대한 생각이나 팁` : '';
   const list = N.filter(x => x.area === thArea && x.topic === thTopic)
     .sort((a, b) => (b.updated_at || '').localeCompare(a.updated_at || ''));
   $('thList').innerHTML = !thTopic ? '' : list.length ? list.map(x => {
@@ -1584,7 +1714,20 @@ function rtLoad() {
   let r = null; try { r = JSON.parse(localStorage.getItem(RUN_KEY)); } catch (e) {}
   return r && r.date === today() ? r : { date: today(), r: {} };
 }
-function rtSave(run) { try { localStorage.setItem(RUN_KEY, JSON.stringify(run)); } catch (e) {} }
+function rtSave(run) { try { localStorage.setItem(RUN_KEY, JSON.stringify(run)); } catch (e) {} rtLogDay(run); }
+// 홈의 "습관" 칸용: 날짜마다 루틴을 얼마나 했는지 (0~1) 남겨요. 이 기기에만, 최근 60일만.
+const RLOG_KEY = 'planner.routineLog';
+function rtLogGet() { try { return JSON.parse(localStorage.getItem(RLOG_KEY)) || {}; } catch (e) { return {}; } }
+function rtLogDay(run) {
+  const log = rtLogGet(), day = {};
+  for (const rt of settings.routines) {
+    const st = run.r[rt.name]?.st || {};
+    if (rt.steps.length) day[rt.name] = rt.steps.filter(x => st[x.t] === 'd').length / rt.steps.length;
+  }
+  log[run.date] = day;
+  const keep = Object.keys(log).sort().slice(-60);
+  try { localStorage.setItem(RLOG_KEY, JSON.stringify(Object.fromEntries(keep.map(k => [k, log[k]])))); } catch (e) {}
+}
 const rtNow = () => settings.routines.find(r => r.name === rtName);
 // 처음 열 때: 지금 시각에 맞는 루틴 (시작 시각이 지난 것 중 가장 늦은 것)
 function rtPickByTime() {
@@ -1711,7 +1854,7 @@ $('rtEdit').addEventListener('click', e => {
 });
 
 // ---------- 4) 시작 ----------
-const render = { home: renderHome, todo: renderTodo, cal: renderCal, gym: renderGym, study: renderStudy, stats: renderStats, think: renderThink, routine: renderRoutine };
+const render = { home: renderHome, edit: renderEdit, todo: renderTodo, cal: renderCal, gym: renderGym, study: renderStudy, stats: renderStats, think: renderThink, routine: renderRoutine };
 let currentView = 'todo';
 try { currentView = localStorage.getItem('planner.tab') || 'todo'; } catch (e) {}
 if (!titles[currentView]) currentView = 'todo';
@@ -1757,7 +1900,6 @@ if (!db) {
     if (store.outbox.length && !confirm(`아직 서버에 못 보낸 기록이 ${store.outbox.length}개 있어요. 그래도 로그아웃할까요?`)) return;
     await db.auth.signOut();
     store.data = empty(); store.save(); store.outbox = []; store.saveOutbox();   // 이 기기에 남은 기록 지우기 (서버에는 그대로 있어요)
-    $('settingsView').hidden = true;
   });
   // 로그인 상태가 바뀔 때마다 (앱 시작, 로그인, 로그아웃) 실행됩니다
   db.auth.onAuthStateChange((event, session) => {

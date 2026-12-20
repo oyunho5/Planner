@@ -26,7 +26,7 @@
   <header class="top">
     <p class="today" id="today"></p>
     <h1 id="viewTitle">할 일</h1>
-    <button class="gear" id="settingsBtn" type="button" aria-label="설정"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>
+    <button class="gear" id="settingsBtn" type="button" aria-label="편집과 설정"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>
   </header>
 
   <!-- 로그인 화면. Supabase가 설정되어 있고 로그인 안 했을 때만 보입니다 -->
@@ -209,47 +209,62 @@
       <div class="card timer rtnow" id="rtNow"></div>
       <ul class="list rtsteps" id="rtSteps"></ul>
     </section>
-    <!-- 홈(메뉴): 모든 기능 + 바로가기 편집 -->
+    <!-- 홈: 오늘 한눈에 보기 (할 일, 집중 타이머, D-day, 이번 주 완료율, 습관, 메모). app.js의 renderHome -->
     <section class="view" id="view-home" hidden>
-      <div class="subrow"><p class="meta" id="homeHelp">기능을 누르면 그 화면으로 가요.</p><button class="btn" type="button" id="homeEdit">편집</button></div>
+      <div class="bento" id="bento"></div>
+    </section>
+    <!-- 편집: 모든 기능 + 바로가기 바꾸기 + 설정 (오른쪽 위 톱니 버튼). app.js의 renderEdit -->
+    <section class="view" id="view-edit" hidden>
+      <div class="subrow"><h2 class="edh">기능</h2><button class="btn" type="button" id="homeEdit">바로가기 바꾸기</button></div>
+      <p class="meta" id="homeHelp">기능을 누르면 그 화면으로 가요.</p>
       <div class="navprev" id="homePrev" hidden></div>
       <div class="homegrid" id="homeGrid"></div>
+      <div id="settingsView">
+        <h2 class="edh">설정</h2>
+        <h3 class="sub">화면 모드</h3>
+        <div class="chips" id="themeChips">
+          <button type="button" data-t="system">아이폰 설정 따라가기</button>
+          <button type="button" data-t="light">밝게</button>
+          <button type="button" data-t="dark">어둡게</button>
+        </div>
+        <h3 class="sub">포인트 색 <span class="meta">버튼, 선택된 탭, 완료 표시</span></h3>
+        <div class="swatches" id="accSw"></div>
+        <h3 class="sub">머리띠 색 <span class="meta">맨 위 제목 부분</span></h3>
+        <div class="swatches" id="headSw"></div>
+        <button class="btn" type="button" id="resetColors">흑백 기본값으로 되돌리기</button>
+        <h3 class="sub">앱 아이콘</h3>
+        <div class="iconrow">
+          <img id="iconPrev" src="icon-180.png" alt="지금 앱 아이콘">
+          <div>
+            <button class="btn" type="button" id="iconPick">이미지 고르기</button>
+            <button class="btn" type="button" id="iconReset">기본 아이콘으로</button>
+            <input type="file" id="iconFile" accept="image/*" hidden>
+          </div>
+        </div>
+        <p class="meta">고른 이미지는 바로 저장되고 새로고침해도 그대로예요. 아이폰 홈 화면 아이콘은 홈 화면에서 앱을 지우고 Safari에서 다시 "홈 화면에 추가"해야 바뀌어요 (아이폰이 안 받아줄 때도 있어요).</p>
+        <h3 class="sub">일정 알림</h3>
+        <p class="meta" id="pushStatus"></p>
+        <button class="btn" type="button" id="pushOn">이 기기에서 알림 켜기</button>
+        <button class="btn" type="button" id="pushTest">테스트 알림 보내기</button>
+        <h3 class="sub">앱 버전 <span class="meta" id="appVer"></span></h3>
+        <button class="btn" type="button" id="refreshBtn">최신 버전으로 새로고침</button>
+        <p class="meta note">색·아이콘 설정은 이 기기에만 저장돼요.</p>
+        <button class="btn big" type="button" id="logoutBtn" hidden>로그아웃</button>
+      </div>
     </section>
   </main>
 
-  <!-- 설정 화면 (오른쪽 위 "설정" 버튼) -->
-  <section class="sheet" id="settingsView" hidden>
+  <!-- D-day 편집 (홈의 D-day 칸을 누르면) -->
+  <section class="sheet" id="ddayView" hidden>
     <div class="sheet-in">
-      <div class="subrow"><h2>설정</h2><button class="btn" type="button" id="settingsClose">닫기</button></div>
-      <h3 class="sub">화면 모드</h3>
-      <div class="chips" id="themeChips">
-        <button type="button" data-t="system">아이폰 설정 따라가기</button>
-        <button type="button" data-t="light">밝게</button>
-        <button type="button" data-t="dark">어둡게</button>
-      </div>
-      <h3 class="sub">포인트 색 <span class="meta">버튼, 선택된 탭, 완료 표시</span></h3>
-      <div class="swatches" id="accSw"></div>
-      <h3 class="sub">머리띠 색 <span class="meta">맨 위 제목 부분</span></h3>
-      <div class="swatches" id="headSw"></div>
-      <button class="btn" type="button" id="resetColors">흑백 기본값으로 되돌리기</button>
-      <h3 class="sub">앱 아이콘</h3>
-      <div class="iconrow">
-        <img id="iconPrev" src="icon-180.png" alt="지금 앱 아이콘">
-        <div>
-          <button class="btn" type="button" id="iconPick">이미지 고르기</button>
-          <button class="btn" type="button" id="iconReset">기본 아이콘으로</button>
-          <input type="file" id="iconFile" accept="image/*" hidden>
-        </div>
-      </div>
-      <p class="meta">고른 이미지는 바로 저장되고 새로고침해도 그대로예요. 아이폰 홈 화면 아이콘은 홈 화면에서 앱을 지우고 Safari에서 다시 "홈 화면에 추가"해야 바뀌어요 (아이폰이 안 받아줄 때도 있어요).</p>
-      <h3 class="sub">일정 알림</h3>
-      <p class="meta" id="pushStatus"></p>
-      <button class="btn" type="button" id="pushOn">이 기기에서 알림 켜기</button>
-      <button class="btn" type="button" id="pushTest">테스트 알림 보내기</button>
-      <h3 class="sub">앱 버전 <span class="meta" id="appVer"></span></h3>
-      <button class="btn" type="button" id="refreshBtn">최신 버전으로 새로고침</button>
-      <p class="meta note">색·아이콘 설정은 이 기기에만 저장돼요.</p>
-      <button class="btn big" type="button" id="logoutBtn" hidden>로그아웃</button>
+      <div class="subrow"><h2>D-day</h2><button class="btn" type="button" id="ddayClose">닫기</button></div>
+      <p class="meta">홈에는 가장 가까운 D-day가 보여요. 지난 날짜는 D+로 바뀌어요.</p>
+      <form class="row" id="ddayForm">
+        <input id="ddayName" placeholder="이름 (예: 전역)" autocomplete="off" required>
+        <input id="ddayDate" type="date" aria-label="날짜" required>
+        <button class="btn primary" type="submit">추가</button>
+      </form>
+      <ul class="list" id="ddayList"></ul>
     </div>
   </section>
 

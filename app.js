@@ -13,7 +13,7 @@
 // 로그인한 상태면 뒤이어 Supabase(인터넷 서버)에도 저장합니다.
 const KEY = 'planner.v1';
 const KINDS = ['todos', 'workouts', 'study', 'events', 'gym_times', 'notes'];   // Supabase의 표 이름과 같아요
-const APP_VERSION = '2026.12.17-45';   // 고칠 때마다 올려요. 설정 화면에 보여요
+const APP_VERSION = '2026.12.20-46';   // 고칠 때마다 올려요. 설정 화면에 보여요
 const empty = () => ({ todos: [], workouts: [], study: [], events: [], gym_times: [], notes: [], timer: null });
 
 // config.js에 주소와 키가 있으면 Supabase에 연결, 없으면 null (이 기기에만 저장)
@@ -1052,25 +1052,114 @@ let tick;
 const fmt = ms => { const s = Math.floor(ms / 1000); return [s / 3600, (s % 3600) / 60, s % 60].map(n => String(Math.floor(n)).padStart(2, '0')).join(':'); };
 // 휴식: timer.breaks에 쉰 구간을 모아요. 쉬는 중이면 timer.pausedAt에 쉬기 시작한 시각.
 const restMs = (t, now) => (t.breaks || []).reduce((a, b) => a + (b.e - b.s), 0) + (t.pausedAt ? now - t.pausedAt : 0);
-function updateClock() {
+// ---------- 집중 타이머 (뽀모도로) ----------
+// 따로 기록을 만들지 않고 위의 공부 타이머를 그대로 써요.
+//   집중 = 공부 타이머가 흐르는 중, 짧은/긴 휴식 = 공부 타이머의 "휴식"(쉰 시간은 공부 시간에서 빠짐)
+// timer.pomo = { phase: 'focus'|'short'|'long', at: 이 단계를 시작한 시각, n: 이번에 끝낸 집중 수 }
+// 시간·목표는 settings.pomo (이 기기에만 저장)
+const PH = { focus: '집중', short: '짧은 휴식', long: '긴 휴식' };
+const pomoCfg = () => ({ focus: 25, short: 5, long: 15, goal: 6, ...settings.pomo });
+const phaseMs = p => pomoCfg()[p] * 60000;
+let timerKind = localStorage.getItem('planner.timerKind') || 'free';
+let idlePhase = 'focus', restOnly = null, pomoEdit = false;   // restOnly: 공부 안 할 때 휴식만 재는 중 {phase, at}
+const mmss = ms => { const s = Math.max(0, Math.round(ms / 1000)); return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`; };
+let audio;
+function ding(msg) {   // 소리 + 진동 + 알림 (앱이 열려 있을 때만 울려요)
+  toast(msg); navigator.vibrate?.([200, 100, 200]);
+  try { const o = audio.createOscillator(), g = audio.createGain(); o.frequency.value = 880; g.gain.setValueAtTime(.25, audio.currentTime); g.gain.exponentialRampToValueAtTime(.001, audio.currentTime + 1.2); o.connect(g).connect(audio.destination); o.start(); o.stop(audio.currentTime + 1.2); } catch (e) {}
+  if (document.hidden && window.Notification?.permission === 'granted') navigator.serviceWorker?.ready.then(r => r.showNotification('집중 타이머', { body: msg }));
+}
+// 시간이 다 되면 다음 단계로. 앱을 닫았다 열어도 지난 시간을 따라잡아요.
+function pomoStep(now) {
+  const t = store.data.timer, p = t?.pomo;
+  if (p && p.phase === 'focus' && now - p.at >= phaseMs('focus')) {
+    const end = p.at + phaseMs('focus');
+    p.n = (p.n || 0) + 1; p.phase = p.n % 4 ? 'short' : 'long'; p.at = end; t.pausedAt = end;
+    store.save(); ding(`집중 ${p.n}번 끝! ${PH[p.phase]} ${pomoCfg()[p.phase]}분`); syncTimerUI(); return;
+  }
+  if (p && p.phase !== 'focus' && !p.rang && now - p.at >= phaseMs(p.phase)) { p.rang = true; store.save(); ding('휴식 끝! "집중 시작"을 눌러요'); }
+  if (restOnly && !restOnly.rang && now - restOnly.at >= phaseMs(restOnly.phase)) { restOnly.rang = true; ding('휴식 끝!'); }
+}
+function setPhase(ph) {
   const t = store.data.timer, now = Date.now();
+  if (!t) { idlePhase = ph; restOnly = null; return syncTimerUI(); }
+  const p = t.pomo ??= { phase: 'focus', at: now, n: 0 };
+  if (ph === 'focus' && t.pausedAt) { (t.breaks ??= []).push({ s: t.pausedAt, e: now }); t.pausedAt = null; }
+  if (ph !== 'focus' && !t.pausedAt) t.pausedAt = now;
+  Object.assign(p, { phase: ph, at: now, rang: false });
+  store.save(); syncTimerUI();
+}
+// 오늘 집중한 시간 = 오늘 공부 기록 + 지금 재는 중인 것. 세션 = 집중 시간 ÷ 25분
+function pomoDayHtml() {
+  const c = pomoCfg(), t = store.data.timer, now = Date.now();
+  let m = store.data.study.filter(x => x.date === today()).reduce((a, x) => a + x.minutes, 0);
+  if (t && ymd(new Date(t.start)) === today()) m += Math.floor((now - t.start - restMs(t, now)) / 60000);
+  const n = Math.floor(m / c.focus), dots = Math.max(c.goal, n);
+  return `<div class="pd-head"><b>오늘 집중 기록</b><button type="button" class="linkish" data-pomoedit="1">${pomoEdit ? '닫기' : '시간 바꾸기'}</button></div>
+    <div class="dots">${Array.from({ length: dots }, (_, i) => `<i class="${i < n ? 'on' : ''}"></i>`).join('')}</div>
+    <p class="meta">${n} / ${c.goal} 세션 · ${mins(m)} 집중</p>
+    ${pomoEdit ? `<div class="row three pomo-set">${[['focus', '집중'], ['short', '짧은 휴식'], ['long', '긴 휴식'], ['goal', '목표 세션']].map(([k, l]) =>
+      `<label>${l}<input type="number" inputmode="numeric" min="1" max="${k === 'goal' ? 20 : 180}" data-pc="${k}" value="${c[k]}"></label>`).join('')}</div>` : ''}`;
+}
+function updateClock() {
+  const t = store.data.timer, now = Date.now(), pomo = timerKind === 'pomo';
+  if (pomo) pomoStep(now);
+  const run = pomo ? (t ? t.pomo : restOnly) : null;
+  if (pomo) {
+    const ph = run?.phase || idlePhase, len = phaseMs(ph), el = run ? now - run.at : 0, left = len - el;
+    $('clock').textContent = left >= 0 ? mmss(left) : '+' + mmss(-left);   // 휴식 시간이 지나면 +로 더 쉰 시간
+    $('pomoBar').firstElementChild.style.width = Math.min(100, el / len * 100) + '%';
+    $('breakInfo').hidden = !t;
+    if (t) $('breakInfo').textContent = `${t.subject ? t.subject + ' · ' : ''}공부 ${fmt(now - t.start - restMs(t, now))}${t.pomo?.n ? ` · 집중 ${t.pomo.n}번 끝` : ''}`;
+    if (!$('pomoDay').hidden && !pomoEdit) $('pomoDay').innerHTML = pomoDayHtml();
+    return;
+  }
   $('clock').textContent = t ? fmt(now - t.start - restMs(t, now)) : '00:00:00';
   $('breakInfo').hidden = !(t && (t.pausedAt || t.breaks?.length));
   if (t) $('breakInfo').textContent = t.pausedAt ? `휴식 중 ${fmt(now - t.pausedAt)} · 총 휴식 ${mins(Math.round(restMs(t, now) / 60000))}` : `휴식 ${t.breaks.length}번 · ${mins(Math.round(restMs(t, now) / 60000))}`;
 }
 function syncTimerUI() {
-  const t = store.data.timer, on = !!t;
-  $('timerBtn').textContent = on ? '공부 끝' : '공부 시작';
-  $('timerBtn').classList.toggle('stop', on);
+  const t = store.data.timer, on = !!t, pomo = timerKind === 'pomo';
+  if (pomo && t && !t.pomo) t.pomo = { phase: t.pausedAt ? 'short' : 'focus', at: t.pausedAt || Date.now(), n: 0 };
+  const ph = pomo ? (t?.pomo?.phase || restOnly?.phase || idlePhase) : '';
+  document.querySelectorAll('#timerKind button').forEach(b => b.classList.toggle('on', b.dataset.k === timerKind));
+  $('pomoPhase').hidden = $('pomoBar').hidden = $('pomoDay').hidden = !pomo;
+  $('pomoPhase').innerHTML = Object.keys(PH).map(k => `<button type="button" data-p="${k}" class="${k === ph ? 'on' : ''}">${PH[k]} ${pomoCfg()[k]}분</button>`).join('');
+  $('pomoReset').hidden = !pomo || !(on || restOnly);
+  $('pomoDay').innerHTML = pomo ? pomoDayHtml() : '';
+  $('timerBtn').textContent = on ? '공부 끝' : pomo && ph !== 'focus' ? (restOnly ? '휴식 끝' : '휴식 시작') : '공부 시작';
+  $('timerBtn').classList.toggle('stop', on || !!restOnly);
   $('breakBtn').hidden = !on;
-  $('breakBtn').textContent = t?.pausedAt ? '다시 시작' : '휴식';
+  $('breakBtn').textContent = t?.pausedAt ? (pomo ? '집중 시작' : '다시 시작') : '휴식';
   $('breakBtn').classList.toggle('primary', !!t?.pausedAt);
-  $('clock').classList.toggle('paused', !!t?.pausedAt);
-  clearInterval(tick); if (on) tick = setInterval(updateClock, 1000);
+  $('clock').classList.toggle('paused', !pomo && !!t?.pausedAt);
+  $('clock').classList.toggle('pomo', pomo);
+  $('clock').classList.toggle('rest', pomo && ph !== 'focus');
+  clearInterval(tick); if (on || (pomo && restOnly)) tick = setInterval(updateClock, 1000);
   updateClock();
 }
+$('timerKind').addEventListener('click', e => {
+  const b = e.target.closest('[data-k]'); if (!b) return;
+  timerKind = b.dataset.k; localStorage.setItem('planner.timerKind', timerKind); restOnly = null;
+  const t = store.data.timer; if (t && timerKind === 'free') { delete t.pomo; store.save(); }
+  syncTimerUI();
+});
+$('pomoPhase').addEventListener('click', e => { const b = e.target.closest('[data-p]'); if (b) setPhase(b.dataset.p); });
+$('pomoReset').addEventListener('click', () => {   // 다시: 지금 단계를 처음부터 (이미 공부한 시간은 그대로 남아요)
+  const t = store.data.timer;
+  if (t?.pomo) { t.pomo.at = Date.now(); t.pomo.rang = false; store.save(); }
+  else if (restOnly) restOnly = { phase: restOnly.phase, at: Date.now() };
+  syncTimerUI();
+});
+$('pomoDay').addEventListener('click', e => { if (e.target.closest('[data-pomoedit]')) { pomoEdit = !pomoEdit; syncTimerUI(); } });
+$('pomoDay').addEventListener('change', e => {
+  const k = e.target.dataset.pc; if (!k) return;
+  const v = Math.round(+e.target.value); if (!(v >= 1)) return syncTimerUI();
+  settings.pomo = { ...pomoCfg(), [k]: Math.min(+e.target.max, v) }; saveSettings(); syncTimerUI();
+});
 $('breakBtn').addEventListener('click', () => {
   const t = store.data.timer; if (!t) return;
+  if (timerKind === 'pomo') return setPhase(t.pausedAt ? 'focus' : ((t.pomo?.n || 0) % 4 || !t.pomo?.n ? 'short' : 'long'));
   t.breaks ??= [];
   if (t.pausedAt) { t.breaks.push({ s: t.pausedAt, e: Date.now() }); t.pausedAt = null; toast('다시 공부 시작!'); }
   else { t.pausedAt = Date.now(); toast('휴식 시작. 쉬는 시간은 공부 시간에서 빠져요'); }
@@ -1078,14 +1167,21 @@ $('breakBtn').addEventListener('click', () => {
 });
 $('timerBtn').addEventListener('click', () => {
   const t = store.data.timer;
+  try { audio ??= new (window.AudioContext || window.webkitAudioContext)(); audio.resume(); } catch (e) {}   // 아이폰은 버튼을 눌러야 소리를 켤 수 있어요
+  if (!t && timerKind === 'pomo' && idlePhase !== 'focus') {   // 공부 안 하고 휴식만 재기
+    restOnly = restOnly ? null : { phase: idlePhase, at: Date.now() };
+    if (!restOnly) idlePhase = 'focus';
+    return syncTimerUI();
+  }
   if (!t) {
-    store.data.timer = { start: Date.now(), subject: $('studySubject').value.trim() }; store.save();
+    restOnly = null;
+    store.data.timer = { start: Date.now(), subject: $('studySubject').value.trim(), ...(timerKind === 'pomo' ? { pomo: { phase: 'focus', at: Date.now(), n: 0 } } : {}) }; store.save();
   } else {
     const now = Date.now();
     if (t.pausedAt) { (t.breaks ??= []).push({ s: t.pausedAt, e: now }); t.pausedAt = null; }   // 쉬던 중에 끝내면 거기까지 휴식
     const minutes = Math.round((now - t.start - restMs(t, now)) / 60000);
     const breaks = (t.breaks || []).filter(b => b.e - b.s >= 60000).map(b => ({ s: new Date(b.s).toISOString(), e: new Date(b.e).toISOString() }));
-    store.data.timer = null;
+    store.data.timer = null; idlePhase = 'focus';
     // 시작·끝 시각도 함께 저장해서, 나중에 하루 중 언제 공부했는지 볼 수 있어요
     if (minutes >= 1) { store.add('study', { minutes, subject: t.subject || $('studySubject').value.trim(), date: ymd(new Date(t.start)), start_at: new Date(t.start).toISOString(), end_at: new Date(now).toISOString(), ...(breaks.length ? { breaks } : {}) }); toast(`${mins(minutes)} 기록했어요`); }
     else { store.save(); toast('1분 미만은 기록하지 않아요'); }

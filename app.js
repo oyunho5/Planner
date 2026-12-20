@@ -14,7 +14,7 @@
 const KEY = 'planner.v1';
 const OKEY = 'planner.outbox';   // 서버에 아직 못 보낸 기록 목록 (이 기기에만)
 const KINDS = ['todos', 'workouts', 'study', 'events', 'gym_times', 'notes'];   // Supabase의 표 이름과 같아요
-const APP_VERSION = '2026.12.20-50';   // 고칠 때마다 올려요. 설정 화면에 보여요
+const APP_VERSION = '2026.12.20-51';   // 고칠 때마다 올려요. 설정 화면에 보여요
 const empty = () => ({ todos: [], workouts: [], study: [], events: [], gym_times: [], notes: [], timer: null });
 
 // config.js에 주소와 키가 있으면 Supabase에 연결, 없으면 null (이 기기에만 저장)
@@ -64,6 +64,7 @@ const store = {
     item.id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
     this.data[kind].unshift(item); this.save();
     if (db) this.cloud(db.from(kind).insert(item), kind, item.id);
+    xpCheck();
   },
   remove(kind, id) {
     this.data[kind] = this.data[kind].filter(x => x.id !== id); this.save();
@@ -72,6 +73,7 @@ const store = {
   update(kind, id, patch) {
     const x = this.data[kind].find(x => x.id === id); if (x) Object.assign(x, patch); this.save();
     if (db) this.cloud(db.from(kind).update(patch).eq('id', id), kind, id);
+    xpCheck();
   },
   // 서버에서 내 데이터를 전부 받아와 이 기기 데이터를 바꿉니다. (다른 기기에서 쓴 것 반영)
   async pull() {
@@ -452,9 +454,9 @@ $('exMgr').addEventListener('click', e => {
 });
 
 // ---------- 화면 전환 (아래 탭) ----------
-const titles = { home: '홈', edit: '편집', todo: '할 일', cal: '캘린더', gym: '운동', study: '공부 시간', stats: '통계', think: '생각', routine: '루틴' };
+const titles = { home: '홈', edit: '편집', todo: '할 일', cal: '캘린더', gym: '운동', study: '공부 시간', stats: '통계', think: '생각', routine: '루틴', quest: '퀘스트' };
 // 아래 탭 이름(짧게)과 아이콘
-const tabNames = { todo: '할 일', cal: '캘린더', gym: '운동', study: '공부', stats: '통계', think: '생각', routine: '루틴' };
+const tabNames = { todo: '할 일', cal: '캘린더', gym: '운동', study: '공부', stats: '통계', think: '생각', routine: '루틴', quest: '퀘스트' };
 const ICONS = {
   todo: '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 12.2l2.8 2.8L16.2 9"/></svg>',
   cal: '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/><path d="M7.5 14h2M11 14h2M14.5 14h2M7.5 17h2M11 17h2"/></svg>',
@@ -463,6 +465,7 @@ const ICONS = {
   stats: '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h16"/><rect x="5.5" y="11" width="3" height="6.5" rx="1"/><rect x="10.5" y="6" width="3" height="11.5" rx="1"/><rect x="15.5" y="13.5" width="3" height="4" rx="1"/></svg>',
   think: '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 17.5h6M10 20.5h4"/><path d="M12 3.5a6 6 0 0 0-3.6 10.8c.6.5 1 1.2 1 2v1.2h5.2v-1.2c0-.8.4-1.5 1-2A6 6 0 0 0 12 3.5z"/></svg>',
   routine: '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.4-5.7"/><path d="M20 4v4.5h-4.5"/><path d="M12 8v4.2l2.8 1.8"/></svg>',
+  quest: '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5l2.5 5.2 5.6.8-4 4 1 5.6-5.1-2.7-5.1 2.7 1-5.6-4-4 5.6-.8z"/></svg>',
 };
 const HOME_IC = '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10.5L12 4l8 6.5"/><path d="M6 9v10.5h12V9"/><path d="M10 19.5v-5h4v5"/></svg>';
 
@@ -601,7 +604,7 @@ $('bento').addEventListener('click', e => {
     const k = h.dataset.hb;
     if (k === 'toggle') {
       const id = h.closest('li[data-id]').dataset.id, x = store.data.todos.find(x => x.id === id);
-      store.update('todos', id, { done: !x.done }); if (!x.done) toast('완료!');
+      store.update('todos', id, { done: !x.done }); if (x.done) toast(`완료! +${todoXP(x)} XP`);
     }
     if (k === 'timer') toggleStudy(lastSubject());
     if (k === 'dday') return openDday();
@@ -761,7 +764,7 @@ $('todoList').addEventListener('click', e => {
   if (btn.dataset.act === 'memo') return openMemo(id);
   if (btn.dataset.act === 'toggle') {
     const x = store.data.todos.find(x => x.id === id); store.update('todos', id, { done: !x.done });
-    if (x.done && !x.memo) toast('완료! 글자를 누르면 메모를 쓸 수 있어요');
+    if (x.done) toast(x.memo ? `완료! +${todoXP(x)} XP` : `완료! +${todoXP(x)} XP · 글자를 누르면 메모를 써요`);
   }
   if (btn.dataset.act === 'del') { store.remove('todos', id); toast('삭제했어요'); }
   renderTodo();
@@ -1714,7 +1717,7 @@ function rtLoad() {
   let r = null; try { r = JSON.parse(localStorage.getItem(RUN_KEY)); } catch (e) {}
   return r && r.date === today() ? r : { date: today(), r: {} };
 }
-function rtSave(run) { try { localStorage.setItem(RUN_KEY, JSON.stringify(run)); } catch (e) {} rtLogDay(run); }
+function rtSave(run) { try { localStorage.setItem(RUN_KEY, JSON.stringify(run)); } catch (e) {} rtLogDay(run); xpCheck(); }
 // 홈의 "습관" 칸용: 날짜마다 루틴을 얼마나 했는지 (0~1) 남겨요. 이 기기에만, 최근 60일만.
 const RLOG_KEY = 'planner.routineLog';
 function rtLogGet() { try { return JSON.parse(localStorage.getItem(RLOG_KEY)) || {}; } catch (e) { return {}; } }
@@ -1854,7 +1857,120 @@ $('rtEdit').addEventListener('click', e => {
 });
 
 // ---------- 4) 시작 ----------
-const render = { home: renderHome, edit: renderEdit, todo: renderTodo, cal: renderCal, gym: renderGym, study: renderStudy, stats: renderStats, think: renderThink, routine: renderRoutine };
+// ---------- 퀘스트: 경험치(XP)·레벨·연속 출석 ----------
+// 새 목록을 따로 만들지 않아요. 이미 있는 기록(할 일, 공부, 운동, 루틴)으로 XP를 계산해요.
+// 그래서 서버 표도 새로 안 만들고, 다른 기기에서도 같은 레벨이 보여요 (루틴만 이 기기 기록이라 조금 다를 수 있어요).
+const XP = { todo: 10, boss: 30, study10: 5, gym: 10, routine: 20 };
+const isBoss = x => x.cat === '중요';   // '중요' 분류 할 일은 보스 퀘스트 (XP 3배)
+const todoXP = x => isBoss(x) ? XP.boss : XP.todo;
+// 날짜마다 얻은 XP { 'YYYY-MM-DD': { todo, study, gym, routine } }
+function xpByDay() {
+  const D = {}, add = (d, k, n) => { if (!d || !n) return; (D[d] ??= { todo: 0, study: 0, gym: 0, routine: 0 })[k] += n; };
+  for (const x of store.data.todos) if (x.done) add(x.date, 'todo', todoXP(x));
+  const sm = {}; for (const s of store.data.study) sm[s.date] = (sm[s.date] || 0) + (s.minutes || 0);
+  for (const d in sm) add(d, 'study', Math.floor(sm[d] / 10) * XP.study10);   // 공부 10분마다 5 XP
+  for (const w of store.data.workouts) add(w.date, 'gym', XP.gym);            // 운동 종목 하나 기록할 때마다
+  const log = rtLogGet();
+  for (const d in log) for (const k in log[d]) add(d, 'routine', Math.round(log[d][k] * XP.routine));   // 루틴을 다 하면 20 XP (한 만큼 나눠서)
+  return D;
+}
+const daySum = o => o ? o.todo + o.study + o.gym + o.routine : 0;
+const xpNeed = lv => 100 + (lv - 1) * 25;   // 레벨이 오를수록 조금씩 더 필요해요
+function xpLevel(total) {
+  let lv = 1, left = total;
+  while (left >= xpNeed(lv)) { left -= xpNeed(lv); lv++; }
+  return { lv, cur: left, need: xpNeed(lv) };
+}
+// 연속 출석: 하루에 XP를 1이라도 얻으면 출석. 오늘은 아직 안 했어도 어제까지 이어져 있으면 끊기지 않아요
+function xpStreak(D) {
+  let d = today(), n = 0;
+  if (!daySum(D[d])) d = addDays(d, -1);
+  while (daySum(D[d]) > 0) { n++; d = addDays(d, -1); }
+  return { n, todayDone: daySum(D[today()]) > 0 };
+}
+const lvTitle = lv => lv >= 30 ? '전설' : lv >= 20 ? '용사' : lv >= 10 ? '모험가' : lv >= 5 ? '견습생' : '새싹';
+// 레벨이 오르면 한 번 알려 줘요 (마지막으로 본 레벨은 이 기기에 저장)
+const LV_KEY = 'planner.lvl';
+function xpCheck() {
+  const D = xpByDay(), lv = xpLevel(Object.values(D).reduce((a, o) => a + daySum(o), 0)).lv;
+  const seen = +localStorage.getItem(LV_KEY) || 0;
+  try { localStorage.setItem(LV_KEY, lv); } catch (e) {}
+  if (seen && lv > seen) setTimeout(() => toast(`레벨 업! LV.${lv} ${lvTitle(lv)}`), 1000);
+}
+// 픽셀 캐릭터 (12칸 × 12칸). 셔츠는 포인트 색, 10레벨부터 왕관을 써요
+function pixelHero(lv) {
+  const C = { h: '#4a3426', s: '#f3c9a1', e: '#222', m: '#e5787a', b: 'var(--acc)', l: 'var(--soft)', c: '#f5c542' };
+  const rows = [
+    lv >= 10 ? '...c.cc.c...' : '............',
+    lv >= 10 ? '...cccccc...' : '............',
+    '...hhhhhh...', '..hhhhhhhh..', '..hssssssh..', '..sesssses..', '..ssssssss..', '...ssmmss...',
+    '.sbbbbbbbbs.', '.sbbbbbbbbs.', '...bbbbbb...', '...ll..ll...'];
+  let r = '';
+  rows.forEach((row, y) => [...row].forEach((k, x) => { if (C[k]) r += `<rect x="${x}" y="${y}" width="1.02" height="1.02" fill="${C[k]}"/>`; }));
+  return `<svg class="hero" viewBox="0 0 12 12" shape-rendering="crispEdges" aria-hidden="true">${r}</svg>`;
+}
+function renderQuest() {
+  const t = today(), D = xpByDay();
+  const total = Object.values(D).reduce((a, o) => a + daySum(o), 0);
+  const L = xpLevel(total), S = xpStreak(D), T = D[t] || { todo: 0, study: 0, gym: 0, routine: 0 };
+  try { localStorage.setItem(LV_KEY, L.lv); } catch (e) {}
+  // 오늘의 퀘스트 = 오늘 할 일 + 밀린 할 일 (할 일 탭과 같은 기록이에요)
+  const todos = store.data.todos.filter(x => x.date === t || (!x.done && x.date < t))
+    .sort((a, b) => a.done - b.done || isBoss(b) - isBoss(a) || a.date.localeCompare(b.date));
+  const qDone = todos.filter(x => x.done).length;
+  const studyMin = store.data.study.filter(s => s.date === t).reduce((a, s) => a + (s.minutes || 0), 0);
+  const gymN = store.data.workouts.filter(w => w.date === t).length;
+  const run = rtLoad();
+  const rtRows = settings.routines.map(rt => {
+    const st = run.r[rt.name]?.st || {}, k = rt.steps.filter(x => st[x.t] === 'd').length;
+    return { name: rt.name, k, n: rt.steps.length, xp: rt.steps.length ? Math.round(k / rt.steps.length * XP.routine) : 0 };
+  }).filter(r => r.n);
+  const auto = (go, name, meta, xp, full) => `<li class="qauto ${full ? 'done' : ''}" data-go="${go}"><span class="qic">${ICONS[go]}</span>
+      <span class="main"><span class="txt">${name}</span><span class="meta">${meta}</span></span><b class="xp">+${xp} XP</b></li>`;
+  $('questBody').innerHTML = `
+    <div class="qcard">
+      ${pixelHero(L.lv)}
+      <p class="qtitle">${lvTitle(L.lv)}</p>
+      <p class="qlv">LV. ${L.lv}</p>
+      <div class="qexp"><span>EXP</span><span>${L.cur} / ${L.need}</span></div>
+      <div class="qbar"><i style="width:${Math.round(L.cur / L.need * 100)}%"></i></div>
+      <div class="qstats">
+        <div><span>연속 출석</span><b>${S.n}일</b>${!S.todayDone && S.n ? '<em>오늘도 하면 이어져요</em>' : ''}</div>
+        <div><span>오늘 얻은 XP</span><b>+${daySum(T)}</b></div>
+      </div>
+    </div>
+    <div class="qhead"><h2>오늘의 퀘스트</h2><span class="meta">${qDone} / ${todos.length}</span></div>
+    <ul class="list qlist">${todos.map(x => `<li class="${x.done ? 'done' : ''}" data-id="${esc(x.id)}">
+        <button class="check" data-q="toggle" aria-label="완료 표시"></button>
+        <span class="main"><span class="txt">${esc(x.text)}</span>${isBoss(x) ? '<em class="boss">보스</em>' : ''}${x.date < t && !x.done ? '<span class="meta">밀림</span>' : ''}</span>
+        <b class="xp">+${todoXP(x)} XP</b></li>`).join('') || '<li class="empty">오늘 퀘스트가 없어요. 아래에서 받아요</li>'}</ul>
+    <form class="qnew" id="questForm"><input id="questText" placeholder="새 퀘스트 (할 일에 들어가요)" autocomplete="off" aria-label="새 퀘스트"><button class="btn primary" type="submit">+ 받기</button></form>
+    <h3 class="sub">자동 퀘스트 <span class="meta">기록하면 저절로 쌓여요</span></h3>
+    <ul class="list qlist">
+      ${auto('study', '공부하기', studyMin ? `오늘 ${mins(studyMin)} · 10분마다 +${XP.study10}` : `10분마다 +${XP.study10} XP`, T.study, studyMin >= 60)}
+      ${auto('gym', '운동하기', gymN ? `오늘 ${gymN}종목 · 종목마다 +${XP.gym}` : `종목마다 +${XP.gym} XP`, T.gym, gymN >= 3)}
+      ${rtRows.map(r => auto('routine', `${esc(r.name)} 루틴`, `${r.k} / ${r.n}단계 · 다 하면 +${XP.routine}`, r.xp, r.k === r.n)).join('')}
+    </ul>
+    <p class="meta qhelp">할 일 +${XP.todo} XP · '중요' 분류는 보스 +${XP.boss} XP. 하루에 XP를 조금이라도 얻으면 출석이에요.</p>`;
+}
+$('questBody').addEventListener('click', e => {
+  const b = e.target.closest('[data-q="toggle"]');
+  if (b) {
+    const id = b.closest('li[data-id]').dataset.id, x = store.data.todos.find(x => x.id === id);
+    store.update('todos', id, { done: !x.done });
+    if (x.done) toast(`퀘스트 완료! +${todoXP(x)} XP`);
+    return renderQuest();
+  }
+  const g = e.target.closest('[data-go]'); if (g) showView(g.dataset.go);
+});
+$('questBody').addEventListener('submit', e => {
+  e.preventDefault();
+  const text = $('questText').value.trim(); if (!text) return;
+  store.add('todos', { text, date: today(), done: false, cat: null, color: null });
+  renderQuest(); toast('퀘스트를 받았어요. 할 일에도 있어요');
+});
+
+const render = { quest: renderQuest, home: renderHome, edit: renderEdit, todo: renderTodo, cal: renderCal, gym: renderGym, study: renderStudy, stats: renderStats, think: renderThink, routine: renderRoutine };
 let currentView = 'todo';
 try { currentView = localStorage.getItem('planner.tab') || 'todo'; } catch (e) {}
 if (!titles[currentView]) currentView = 'todo';

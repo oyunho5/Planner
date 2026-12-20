@@ -136,23 +136,21 @@
     <!-- 4) 공부 시간 -->
     <section class="view" id="view-study" hidden>
       <div class="card timer">
-        <!-- 스톱워치 = 잰 만큼 기록, 집중 타이머 = 25분 집중 + 휴식 반복 (둘 다 같은 공부 기록으로 저장돼요) -->
-        <div class="tkind" id="timerKind">
-          <button type="button" data-k="free">스톱워치</button>
-          <button type="button" data-k="pomo">집중 타이머</button>
-        </div>
         <input id="studySubject" placeholder="과목 (예: 자료구조)" list="subjects" autocomplete="off">
         <datalist id="subjects"></datalist>
-        <div class="chips pomo-ph" id="pomoPhase" hidden></div>
         <p class="clock" id="clock">00:00:00</p>
-        <div class="pbar" id="pomoBar" hidden><i></i></div>
         <p class="meta" id="breakInfo" hidden></p>
+        <!-- 집중 시간: 공부 시간은 그대로 흐르고, 그 안에서 25분 집중을 켜고 꺼요 -->
+        <div class="focus" id="focusBox" hidden>
+          <p class="focus-left" id="focusLeft"></p>
+          <div class="pbar"><i id="focusBar"></i></div>
+        </div>
         <div class="row timerbtns">
-          <button class="btn big" id="pomoReset" type="button" hidden>다시</button>
           <button class="btn big" id="breakBtn" type="button" hidden>휴식</button>
+          <button class="btn big" id="focusBtn" type="button">집중 시작</button>
           <button class="btn primary big" id="timerBtn" type="button">공부 시작</button>
         </div>
-        <div class="pomo-day" id="pomoDay" hidden></div>
+        <div class="pomo-day" id="pomoDay"></div>
       </div>
       <form class="card" id="studyForm">
         <p class="step">직접 추가 · 공부 이름, 날짜, 시작·끝 시각</p>

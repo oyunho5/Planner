@@ -430,3 +430,56 @@ select{min-height:44px;font:inherit;font-size:16px;padding:0 12px;border:1px sol
 .rtrow .del{width:36px}
 .rteditbtns{margin-top:18px}
 .rteditbtns .btn{flex:1 1 0}
+
+/* 홈: 오늘 한눈에 보기 (아이폰 한 화면에 들어가게 작게, 2칸씩) */
+#view-home{margin-top:-6px}
+.top.compact{padding-bottom:14px}
+.top.compact h1{font-size:26px}
+.bento{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.bn{display:flex;flex-direction:column;gap:5px;background:var(--card);border:0;border-radius:16px;padding:10px 12px;color:var(--ink);text-align:left;font:inherit;cursor:pointer;min-width:0}
+.bn.wide{grid-column:1/-1;cursor:default}
+.bnhead{display:flex;align-items:center;justify-content:space-between;gap:6px;width:100%;background:none;border:0;padding:0;color:inherit;font:inherit;cursor:pointer;text-align:left}
+.bnhead b{font-size:15px}
+.bnhead .meta{margin:0;font-size:12px}
+.bn .meta{margin:0;font-size:12px}
+.bnlist{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:3px}
+.bnlist li{display:flex;align-items:center;gap:10px;min-height:34px;padding:0 10px;border-radius:10px;background:var(--bg)}
+.bnlist .check{width:22px;height:22px}
+.bnlist .txt{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:15px}
+.bnlist .done .txt{text-decoration:line-through;color:var(--soft)}
+.bnlist .empty{padding:10px 0;font-size:14px;background:none}
+.bnmore{min-height:24px;font-size:13px;align-self:flex-start;padding:0}
+.bn-timer{background:var(--acc);color:var(--on-acc)}
+.bn-timer .meta{color:inherit;opacity:.8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bnclock{margin:0;font-size:24px;font-weight:700;font-variant-numeric:tabular-nums;line-height:1.1}
+.bnclock.paused{opacity:.45}
+.bnrow{display:flex;align-items:center;gap:8px}
+.bn-timer .btn{min-height:34px;padding:0 16px;border-radius:999px;background:var(--on-acc);color:var(--acc);border:0;flex:none}
+.bn-timer.on .btn{background:none;border:2px solid var(--on-acc);color:var(--on-acc)}
+.bn-dday{background:var(--card);color:var(--ink);box-shadow:inset 0 0 0 2px var(--ink)}
+.bn-dday b{font-size:14px;opacity:.8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.bn-dday .big{font-size:28px;font-weight:700;line-height:1.1;margin-top:auto}
+.bn-dday .meta{color:var(--soft)}
+.wbars{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;align-items:end;height:56px}
+.wbars span{display:flex;flex-direction:column;justify-content:flex-end;align-items:center;height:100%;gap:3px}
+.wbars i{display:block;width:100%;height:var(--h);background:var(--acc);border-radius:4px}
+.wbars .later i{opacity:.15!important}
+.wbars em{font-style:normal;font-size:11px;color:var(--soft);line-height:1}
+.wbars .now em{color:var(--ink);font-weight:700}
+.hbs{display:flex;flex-direction:column;gap:5px;margin-top:2px}
+.hb{display:grid;grid-template-columns:30px repeat(7,1fr);gap:3px;align-items:center;font-size:12px}
+.hb span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hb i{display:block;height:12px;border-radius:4px;background:var(--line)}
+.hb i.part{background:var(--acc);opacity:.4}
+.hb i.full{background:var(--acc)}
+.bn-memo{background:light-dark(#fff6d6,#2a2410)}
+.bnmemo{margin:0;font-size:14px;display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden}
+.bn-memo input{min-height:36px;font-size:15px;flex:1}
+.bn-memo .btn{min-height:36px;padding:0 14px;flex:none}
+.edh{margin:4px 0 0;font-size:22px}
+#settingsView{margin-top:30px;border-top:1px solid var(--line);padding-top:18px}
+#settingsView .sub{margin-top:20px}
+#view-edit .subrow .btn{white-space:nowrap;flex:none}
+#view-edit #homeHelp{margin:6px 0 0}
+#ddayList .dd{font-size:18px}
+#thTopics[hidden],#thTopicLabel[hidden]{display:none}

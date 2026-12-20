@@ -13,7 +13,7 @@
 // 로그인한 상태면 뒤이어 Supabase(인터넷 서버)에도 저장합니다.
 const KEY = 'planner.v1';
 const KINDS = ['todos', 'workouts', 'study', 'events', 'gym_times', 'notes'];   // Supabase의 표 이름과 같아요
-const APP_VERSION = '2026.12.17-45';   // 고칠 때마다 올려요. 설정 화면에 보여요
+const APP_VERSION = '2026.12.20-46';   // 고칠 때마다 올려요. 설정 화면에 보여요
 const empty = () => ({ todos: [], workouts: [], study: [], events: [], gym_times: [], notes: [], timer: null });
 
 // config.js에 주소와 키가 있으면 Supabase에 연결, 없으면 null (이 기기에만 저장)
@@ -162,18 +162,19 @@ const textOn = hex => { const n = parseInt(hex.slice(1), 16); const l = 0.299 * 
 function applyTheme() {
   const r = document.documentElement;
   if (settings.theme === 'system') delete r.dataset.theme; else r.dataset.theme = settings.theme;
-  // 빈 값이면 CSS 기본값(흑백)을 씁니다
+  // 빈 값이면 CSS 기본값(글래스: 밤엔 흰 버튼, 낮엔 남색 버튼)을 씁니다
   r.style.setProperty('--acc', settings.accent || 'var(--ink)');
   r.style.setProperty('--on-acc', settings.accent ? textOn(settings.accent) : 'var(--bg)');
-  r.style.setProperty('--head', settings.head || '#000000');
-  r.style.setProperty('--on-head', settings.head ? textOn(settings.head) : '#ffffff');
-  document.querySelector('meta[name=theme-color]').content = settings.head || '#000000';
+  // 머리띠 색을 안 고르면 배경이 비치는 투명 머리띠 (글래스 디자인)
+  if (settings.head) { r.style.setProperty('--head', settings.head); r.style.setProperty('--on-head', textOn(settings.head)); }
+  else { r.style.removeProperty('--head'); r.style.removeProperty('--on-head'); }
+  document.querySelector('meta[name=theme-color]').content = settings.head || '#0e1726';
 }
 const COLORS = ['', '#ffffff', '#6b6b6b', '#e5484d', '#ff8a3d', '#f5c400', '#2f9e66', '#3b82f6', '#7c5cff', '#ec4899'];
 function renderSettings() {
   document.querySelectorAll('#themeChips button').forEach(b => b.classList.toggle('on', b.dataset.t === settings.theme));
   const sw = (key, label) => COLORS.map(c => `<button type="button" data-k="${key}" data-c="${c}" class="${settings[key] === c ? 'on' : ''}"
-      style="background:${c || (key === 'head' ? '#000' : 'linear-gradient(135deg,#000 50%,#fff 50%)')}" aria-label="${c || '기본 흑백'}"></button>`).join('')
+      style="background:${c || (key === 'head' ? 'linear-gradient(160deg,#4a4fb0,#0e1726)' : 'linear-gradient(135deg,#0e1726 50%,#fff 50%)')}" aria-label="${c || '기본'}"></button>`).join('')
     + `<label>직접<input type="color" data-k="${key}" value="${settings[key] || '#000000'}" aria-label="${label} 직접 고르기"></label>`;
   $('accSw').innerHTML = sw('accent', '포인트 색');
   $('headSw').innerHTML = sw('head', '머리띠 색');

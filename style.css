@@ -402,3 +402,31 @@ select{min-height:44px;font:inherit;font-size:16px;padding:0 12px;border:1px sol
 .memobtns{display:flex;gap:8px;margin-top:10px}
 .memobtns .btn{flex:1}
 .memobtns .btn[hidden]{display:none}
+
+/* 루틴 탭 */
+#view-routine>.subrow{align-items:flex-start}
+#view-routine>.subrow .chips{margin:4px 0 8px}
+.rtnow{padding:20px 16px}
+.rtnow .step{margin:0}
+.rtname{font-size:24px;font-weight:700;margin:6px 0 0}
+.rtnow .clock{margin:8px 0 4px}
+.rtnow .clock.over{color:var(--soft)}
+.rtnow #rtOver{min-height:21px}
+.rtnow .timerbtns{margin:10px 0 0}
+.rtnow .timerbtns .btn:not(.primary){background:none}
+.rtstep{gap:12px}
+.rtnum{width:34px;height:34px;flex:none;border-radius:50%;border:1.5px solid var(--line);background:none;font-weight:700;font-size:14px;cursor:pointer;padding:0}
+.rtstep .txt{font-weight:600}
+.rtstep.done .rtnum{background:var(--acc);border-color:var(--acc);color:var(--on-acc)}
+.rtstep.done .txt{text-decoration:line-through;color:var(--soft)}
+.rtstep.skip .txt,.rtstep.skip .rtnum{color:var(--soft)}
+.list li.rtstep.now{border:2px solid var(--ink);border-radius:12px;padding:10px;margin:4px 0}
+.rtstep.now .rtnum{border-color:var(--ink);background:var(--ink);color:var(--bg)}
+.rtrow{display:grid;grid-template-columns:minmax(0,1fr) 62px 36px 36px 36px;gap:5px;align-items:center;margin-bottom:8px}
+.rtrow button:not(.del){min-height:36px;border:1px solid var(--line);border-radius:8px;background:none;cursor:pointer;font-size:12px;padding:0}
+.rtrow button:disabled{opacity:.3}
+.rtmin{display:flex;align-items:center;gap:3px;font-size:13px;color:var(--soft)}
+.rtmin input{padding:8px 2px;text-align:center}
+.rtrow .del{width:36px}
+.rteditbtns{margin-top:18px}
+.rteditbtns .btn{flex:1 1 0}

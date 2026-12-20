@@ -104,7 +104,13 @@ const defaultCats = () => [
   { name: '중요', color: '#e5484d' }, { name: '약속', color: '#3b82f6' },
   { name: '개인', color: '#2f9e66' }, { name: '기타', color: '#8a8a8a' }
 ];
-let settings = { theme: 'system', accent: '', head: '', parts: defaultParts(), cats: defaultCats() };
+// 루틴: 아침·점심·밤처럼 순서대로 할 일(단계)과 걸리는 분. 계정에 저장돼서 모든 기기가 같아요
+const defaultRoutines = () => [
+  { name: '아침', start: '07:00', steps: [{ t: '이불 정리', m: 5 }, { t: '스트레칭', m: 10 }, { t: '아침 먹기', m: 15 }, { t: '오늘 할 일 3개 적기', m: 5 }, { t: '책 10쪽 읽기', m: 10 }] },
+  { name: '점심', start: '12:30', steps: [{ t: '점심 먹기', m: 30 }, { t: '산책', m: 10 }, { t: '오후 할 일 확인', m: 5 }] },
+  { name: '밤', start: '22:30', steps: [{ t: '씻기', m: 15 }, { t: '내일 할 일 적기', m: 5 }, { t: '일기 쓰기', m: 10 }, { t: '휴대폰 내려놓기', m: 5 }] }
+];
+let settings = { theme: 'system', accent: '', head: '', parts: defaultParts(), cats: defaultCats(), routines: defaultRoutines() };
 try { settings = { ...settings, ...JSON.parse(localStorage.getItem(SKEY)) }; } catch (e) {}
 // 예전 설정에 복근·하체 부위가 없으면 한 번만 넣어 줘요 (지운 뒤 다시 생기지 않게 표시)
 if (!settings.partsV2) {
@@ -113,9 +119,9 @@ if (!settings.partsV2) {
   try { localStorage.setItem(SKEY, JSON.stringify(settings)); } catch (e) {}
 }
 // 부위·종목·분류(shared)는 계정에도 저장해서 모든 기기가 같게 봐요. 화면 색·모드는 기기마다 따로예요.
-const sharedJSON = () => JSON.stringify({ parts: settings.parts, cats: settings.cats });
+const sharedJSON = () => JSON.stringify({ parts: settings.parts, cats: settings.cats, routines: settings.routines });
 if (settings.savedAt == null)   // 예전 버전에서 고친 적이 있으면 1, 기본 그대로면 0
-  settings.savedAt = sharedJSON() === JSON.stringify({ parts: defaultParts(), cats: defaultCats() }) ? 0 : 1;
+  settings.savedAt = sharedJSON() === JSON.stringify({ parts: defaultParts(), cats: defaultCats(), routines: defaultRoutines() }) ? 0 : 1;
 let lastShared = sharedJSON(), pushTimer;
 function saveSettings() {
   const now = sharedJSON();
@@ -124,7 +130,7 @@ function saveSettings() {
 }
 async function pushSettings() {
   if (!db || !user) return;
-  const { error } = await db.from('user_settings').upsert({ user_id: user.id, data: { parts: settings.parts, cats: settings.cats, savedAt: settings.savedAt } });
+  const { error } = await db.from('user_settings').upsert({ user_id: user.id, data: { parts: settings.parts, cats: settings.cats, routines: settings.routines, savedAt: settings.savedAt } });
   if (error) console.error('settings push', error);
 }
 function mergeShared(remote) {
@@ -134,6 +140,7 @@ function mergeShared(remote) {
     for (const n of rp.ex) if (!settings.parts.some(p => p.ex.includes(n))) lp.ex.push(n);
   }
   for (const rc of remote.cats || []) if (!settings.cats.some(c => c.name === rc.name)) settings.cats.push(rc);
+  for (const rr of remote.routines || []) if (!settings.routines.some(r => r.name === rr.name)) settings.routines.push(rr);
 }
 // 처음 맞춘 뒤에는: 서버와 비교해서 더 최근에 고친 쪽으로 맞춰요
 async function syncSettings() {
@@ -149,9 +156,12 @@ async function syncSettings() {
     return pushSettings();
   }
   if (!remote || (settings.savedAt || 0) > (remote.savedAt || 0)) return pushSettings();
-  if ((remote.savedAt || 0) > (settings.savedAt || 0) || sharedJSON() !== JSON.stringify({ parts: remote.parts, cats: remote.cats })) {
+  // 예전 버전이 저장한 서버 데이터에는 루틴이 없어요 → 그럴 땐 이 기기 루틴을 그대로 둬요
+  const rRoutines = Array.isArray(remote.routines) ? remote.routines : settings.routines;
+  if ((remote.savedAt || 0) > (settings.savedAt || 0) || sharedJSON() !== JSON.stringify({ parts: remote.parts, cats: remote.cats, routines: rRoutines })) {
     if (Array.isArray(remote.parts) && remote.parts.length) settings.parts = remote.parts;
     if (Array.isArray(remote.cats) && remote.cats.length) settings.cats = remote.cats;
+    settings.routines = rRoutines;
     settings.savedAt = remote.savedAt || 0; lastShared = sharedJSON();
     try { localStorage.setItem(SKEY, JSON.stringify(settings)); } catch (e) {}
   }
@@ -406,9 +416,9 @@ $('exMgr').addEventListener('click', e => {
 });
 
 // ---------- 화면 전환 (아래 탭) ----------
-const titles = { home: 'MENU', todo: '할 일', cal: '캘린더', gym: '운동', study: '공부 시간', stats: '통계', think: '생각' };
+const titles = { home: 'MENU', todo: '할 일', cal: '캘린더', gym: '운동', study: '공부 시간', stats: '통계', think: '생각', routine: '루틴' };
 // 아래 탭 이름(짧게)과 아이콘
-const tabNames = { todo: '할 일', cal: '캘린더', gym: '운동', study: '공부', stats: '통계', think: '생각' };
+const tabNames = { todo: '할 일', cal: '캘린더', gym: '운동', study: '공부', stats: '통계', think: '생각', routine: '루틴' };
 const ICONS = {
   todo: '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 12.2l2.8 2.8L16.2 9"/></svg>',
   cal: '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/><path d="M7.5 14h2M11 14h2M14.5 14h2M7.5 17h2M11 17h2"/></svg>',
@@ -416,6 +426,7 @@ const ICONS = {
   study: '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6.8C10 5.2 7 4.6 3.5 5v13.5c3.5-.4 6.5.2 8.5 1.8 2-1.6 5-2.2 8.5-1.8V5C17 4.6 14 5.2 12 6.8z"/><path d="M12 6.8v13.5"/></svg>',
   stats: '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h16"/><rect x="5.5" y="11" width="3" height="6.5" rx="1"/><rect x="10.5" y="6" width="3" height="11.5" rx="1"/><rect x="15.5" y="13.5" width="3" height="4" rx="1"/></svg>',
   think: '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 17.5h6M10 20.5h4"/><path d="M12 3.5a6 6 0 0 0-3.6 10.8c.6.5 1 1.2 1 2v1.2h5.2v-1.2c0-.8.4-1.5 1-2A6 6 0 0 0 12 3.5z"/></svg>',
+  routine: '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.4-5.7"/><path d="M20 4v4.5h-4.5"/><path d="M12 8v4.2l2.8 1.8"/></svg>',
 };
 const HOME_IC = '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10.5L12 4l8 6.5"/><path d="M6 9v10.5h12V9"/><path d="M10 19.5v-5h4v5"/></svg>';
 
@@ -1530,8 +1541,144 @@ $('thList').addEventListener('click', e => {
   renderThink();
 });
 
+// ---------- 3-7) 루틴 ----------
+// 루틴(아침·점심·밤)은 settings.routines에 있어요 (계정에 저장, 모든 기기 같음).
+// 오늘 어디까지 했는지는 이 기기에만 저장해요 (planner.routineRun). 날짜가 바뀌면 처음부터예요.
+// 단계 상태: 'd' 다 했어요, 's' 건너뜀. 지금 할 단계 = 아직 상태가 없는 첫 단계.
+const RUN_KEY = 'planner.routineRun';
+let rtName = '', rtTick;
+function rtLoad() {
+  let r = null; try { r = JSON.parse(localStorage.getItem(RUN_KEY)); } catch (e) {}
+  return r && r.date === today() ? r : { date: today(), r: {} };
+}
+function rtSave(run) { try { localStorage.setItem(RUN_KEY, JSON.stringify(run)); } catch (e) {} }
+const rtNow = () => settings.routines.find(r => r.name === rtName);
+// 처음 열 때: 지금 시각에 맞는 루틴 (시작 시각이 지난 것 중 가장 늦은 것)
+function rtPickByTime() {
+  const R = settings.routines; if (!R.length) return '';
+  const hm = new Date().toTimeString().slice(0, 5);
+  const past = R.filter(r => (r.start || '00:00') <= hm).sort((a, b) => (a.start || '').localeCompare(b.start || ''));
+  return (past[past.length - 1] || [...R].sort((a, b) => (b.start || '').localeCompare(a.start || ''))[0]).name;
+}
+const mmss = ms => { const s = Math.round(Math.abs(ms) / 1000); return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`; };
+function rtState(rt, run) {
+  const st = (run.r[rt.name] ??= { st: {}, at: null, step: '' });
+  const cur = rt.steps.findIndex(x => !st.st[x.t]);
+  return { st, cur };
+}
+function renderRoutine() {
+  if (!rtNow()) rtName = rtPickByTime();
+  const rt = rtNow();
+  $('rtChips').innerHTML = settings.routines.map(r => `<button type="button" data-rt="${esc(r.name)}" class="${r.name === rtName ? 'on' : ''}">${esc(r.name)}</button>`).join('');
+  clearInterval(rtTick);
+  if (!rt) { $('rtInfo').textContent = ''; $('rtNow').innerHTML = '<p class="meta">루틴이 없어요. "편집"에서 만들어 주세요.</p>'; $('rtSteps').innerHTML = ''; return; }
+  const run = rtLoad(), { st, cur } = rtState(rt, run);
+  if (cur >= 0 && st.at && st.step !== rt.steps[cur].t) { st.at = null; rtSave(run); }   // 단계 이름이 바뀌었으면 타이머 다시
+  const total = rt.steps.reduce((a, x) => a + (+x.m || 0), 0);
+  const nDone = rt.steps.filter(x => st.st[x.t] === 'd').length;
+  $('rtInfo').textContent = `${rt.start ? rt.start + ' 시작 · ' : ''}약 ${mins(total)} · ${rt.steps.length}단계 중 ${nDone}단계 완료`;
+  if (!rt.steps.length) $('rtNow').innerHTML = '<p class="meta">단계가 없어요. "편집"에서 추가해 주세요.</p>';
+  else if (cur < 0) $('rtNow').innerHTML = `<p class="step">오늘 ${esc(rt.name)} 루틴</p><p class="rtname">다 끝났어요!</p>
+      <p class="meta">${nDone}단계 완료${rt.steps.length - nDone ? ` · ${rt.steps.length - nDone}단계 건너뜀` : ''}</p>
+      <div class="row timerbtns"><button class="btn" type="button" data-ra="reset">처음부터 다시</button></div>`;
+  else {
+    const x = rt.steps[cur];
+    $('rtNow').innerHTML = `<p class="step">지금 할 일 · ${cur + 1}단계</p><p class="rtname">${esc(x.t)}</p>
+      <p class="clock" id="rtClock">${mmss((+x.m || 0) * 60000)}</p><p class="meta" id="rtOver">${st.at ? '' : `${x.m}분 · 시작을 누르면 시간이 줄어들어요`}</p>
+      <div class="row timerbtns"><button class="btn" type="button" data-ra="skip">건너뛰기</button>
+      ${st.at ? '<button class="btn primary" type="button" data-ra="done">다 했어요</button>' : '<button class="btn primary" type="button" data-ra="start">시작</button>'}</div>`;
+    if (st.at) { rtClock(x, st.at); rtTick = setInterval(() => currentView === 'routine' ? rtClock(x, st.at) : clearInterval(rtTick), 1000); }
+  }
+  $('rtSteps').innerHTML = rt.steps.map((x, i) => {
+    const s = st.st[x.t], now = i === cur;
+    const cls = s === 'd' ? 'done' : s === 's' ? 'skip' : now ? 'now' : '';
+    const mark = s === 'd' ? '✓' : s === 's' ? '–' : i + 1;
+    const sub = `${x.m}분${s === 's' ? ' · 건너뜀' : now && st.at ? ' · 진행 중' : ''}`;
+    return `<li class="rtstep ${cls}" data-ri="${i}"><button type="button" class="rtnum" data-ra="tog" aria-label="${s ? '되돌리기' : '다 했어요'}">${mark}</button>
+      <span class="main"><span class="txt">${esc(x.t)}</span><span class="meta">${sub}</span></span></li>`;
+  }).join('');
+}
+function rtClock(x, at) {
+  const left = (+x.m || 0) * 60000 - (Date.now() - at);
+  const c = $('rtClock'); if (!c) return;
+  c.textContent = (left < 0 ? '+' : '') + mmss(left);
+  c.classList.toggle('over', left < 0);
+  $('rtOver').textContent = left < 0 ? '정한 시간이 지났어요' : '';
+}
+$('rtChips').addEventListener('click', e => { const b = e.target.closest('[data-rt]'); if (b) { rtName = b.dataset.rt; renderRoutine(); } });
+$('view-routine').addEventListener('click', e => {
+  const b = e.target.closest('[data-ra]'); if (!b) return;
+  const rt = rtNow(); if (!rt) return;
+  const run = rtLoad(), { st, cur } = rtState(rt, run), act = b.dataset.ra;
+  const next = () => { const n = rt.steps.findIndex(x => !st.st[x.t]); st.step = n >= 0 ? rt.steps[n].t : ''; st.at = n >= 0 ? Date.now() : null; if (n < 0) toast(`${rt.name} 루틴 끝! 수고했어요`); };
+  if (act === 'start') { st.at = Date.now(); st.step = rt.steps[cur].t; }
+  if (act === 'done' || act === 'skip') { st.st[rt.steps[cur].t] = act === 'done' ? 'd' : 's'; const was = !!st.at; next(); if (!was) st.at = null; }
+  if (act === 'reset') { run.r[rt.name] = { st: {}, at: null, step: '' }; }
+  if (act === 'tog') {   // 목록의 동그라미: 한 단계를 다 했어요 ↔ 되돌리기
+    const x = rt.steps[+b.closest('[data-ri]').dataset.ri];
+    if (st.st[x.t]) { delete st.st[x.t]; st.at = null; toast(`${x.t}: 되돌렸어요`); }
+    else { st.st[x.t] = 'd'; if (x.t === rt.steps[cur]?.t) { const was = !!st.at; next(); if (!was) st.at = null; } }
+  }
+  rtSave(run); renderRoutine();
+});
+
+// 루틴 편집 (루틴 탭의 "편집" 버튼): 루틴 이름·시작 시각, 단계 이름·분, 순서, 추가·지우기
+function renderRtEdit() {
+  const rt = rtNow();
+  $('rtEdit').innerHTML = !rt ? '<p class="meta">루틴이 없어요.</p>' : `
+    <div class="row three"><label>루틴 이름<input value="${esc(rt.name)}" data-re="name"></label><label>시작 시각<input type="time" value="${esc(rt.start || '')}" data-re="start"></label></div>
+    <p class="step">단계 (순서대로)</p>
+    ${rt.steps.map((x, i) => `<div class="rtrow" data-i="${i}">
+      <input value="${esc(x.t)}" data-re="t" aria-label="단계 이름">
+      <label class="rtmin"><input type="number" min="1" max="600" inputmode="numeric" value="${x.m}" data-re="m" aria-label="분">분</label>
+      <button type="button" data-re="up" ${i === 0 ? 'disabled' : ''} aria-label="위로">▲</button>
+      <button type="button" data-re="down" ${i === rt.steps.length - 1 ? 'disabled' : ''} aria-label="아래로">▼</button>
+      <button type="button" class="del" data-re="del" aria-label="단계 지우기">×</button></div>`).join('')}
+    <button type="button" class="link" data-re="add">+ 단계 추가</button>
+    <div class="row rteditbtns"><button type="button" class="btn" data-re="newrt">+ 새 루틴</button><button type="button" class="btn" data-re="delrt">이 루틴 지우기</button></div>`;
+}
+function closeRtEdit() { $('rtEditView').hidden = true; renderRoutine(); }
+$('rtEditBtn').addEventListener('click', () => { if (!rtNow()) rtName = rtPickByTime(); renderRtEdit(); $('rtEditView').hidden = false; });
+$('rtEditClose').addEventListener('click', closeRtEdit);
+$('rtEditView').addEventListener('click', e => { if (e.target === $('rtEditView')) closeRtEdit(); });
+$('rtEdit').addEventListener('change', e => {
+  const el = e.target, k = el.dataset.re, rt = rtNow(); if (!rt) return;
+  const v = el.value.trim();
+  if (k === 'name') {
+    if (!v || settings.routines.some(r => r !== rt && r.name === v)) { toast('비어 있거나 이미 있는 이름이에요'); return renderRtEdit(); }
+    const run = rtLoad(); if (run.r[rt.name]) { run.r[v] = run.r[rt.name]; delete run.r[rt.name]; rtSave(run); }
+    rt.name = rtName = v;
+  }
+  if (k === 'start') rt.start = el.value;
+  const i = +el.closest('[data-i]')?.dataset.i;
+  if (k === 't') {
+    if (!v || rt.steps.some((x, j) => j !== i && x.t === v)) { toast('비어 있거나 이미 있는 단계예요'); return renderRtEdit(); }
+    const old = rt.steps[i].t, run = rtLoad(), st = run.r[rt.name];   // 오늘 한 기록도 새 이름으로
+    if (st?.st[old]) { st.st[v] = st.st[old]; delete st.st[old]; } if (st?.step === old) st.step = v; rtSave(run);
+    rt.steps[i].t = v;
+  }
+  if (k === 'm') rt.steps[i].m = Math.min(600, Math.max(1, Math.round(+el.value) || 1));
+  saveSettings(); renderRtEdit();
+});
+$('rtEdit').addEventListener('click', e => {
+  const b = e.target.closest('button[data-re]'); if (!b) return;
+  const k = b.dataset.re, R = settings.routines, rt = rtNow();
+  const i = +b.closest('[data-i]')?.dataset.i;
+  if (k === 'up' || k === 'down') { const j = i + (k === 'up' ? -1 : 1); [rt.steps[i], rt.steps[j]] = [rt.steps[j], rt.steps[i]]; }
+  if (k === 'del') { if (rt.steps.length === 1) return toast('단계는 하나 이상 있어야 해요'); toast(`${rt.steps.splice(i, 1)[0].t} 지웠어요`); }
+  if (k === 'add') { let n = '새 단계', c = 2; while (rt.steps.some(x => x.t === n)) n = '새 단계 ' + c++; rt.steps.push({ t: n, m: 5 }); }
+  if (k === 'newrt') { let n = '새 루틴', c = 2; while (R.some(r => r.name === n)) n = '새 루틴 ' + c++; R.push({ name: n, start: '', steps: [{ t: '첫 단계', m: 5 }] }); rtName = n; }
+  if (k === 'delrt') {
+    if (R.length === 1) return toast('루틴은 하나 이상 있어야 해요');
+    if (!confirm(`${rt.name} 루틴을 지울까요?`)) return;
+    R.splice(R.indexOf(rt), 1); toast(`${rt.name} 루틴을 지웠어요`); rtName = R[0].name;
+  }
+  saveSettings(); renderRtEdit();
+  if (k === 'add' || k === 'newrt') { const ins = $('rtEdit').querySelectorAll(k === 'add' ? '.rtrow input[data-re="t"]' : 'input[data-re="name"]'); const last = ins[ins.length - 1]; if (last) { last.focus(); last.select(); } }
+});
+
 // ---------- 4) 시작 ----------
-const render = { home: renderHome, todo: renderTodo, cal: renderCal, gym: renderGym, study: renderStudy, stats: renderStats, think: renderThink };
+const render = { home: renderHome, todo: renderTodo, cal: renderCal, gym: renderGym, study: renderStudy, stats: renderStats, think: renderThink, routine: renderRoutine };
 let currentView = 'todo';
 try { currentView = localStorage.getItem('planner.tab') || 'todo'; } catch (e) {}
 if (!titles[currentView]) currentView = 'todo';

@@ -1,0 +1,130 @@
+/*
+벤토 디자인 (2026-12-21)
+IDEA   연회색 바탕 위에 크기 다른 둥근 흰 카드들이 놓인 대시보드
+COLOUR 낮: 바탕 #eef0f4, 카드 흰색, 카드 안 줄 연회색, 포인트 파랑 #3557e0, 선택 칩은 검정
+       밤: 바탕 #111318, 카드 #1b1d23, 줄 #24262d, 포인트 #5b78f5, 선택 칩은 흰색
+TYPE   Inter(숫자·영문) + Noto Sans KR(한글). 제목은 아주 굵게
+이 파일은 style.css 다음에 불러와서 색과 모양만 덮어씁니다. 배치는 그대로라
+새 기능도 .card, .btn, .chips, .list 를 쓰면 자동으로 같은 모양이 돼요.
+*/
+:root{
+  --head:initial;--on-head:initial;   /* 머리띠 색을 안 고르면 바탕과 같은 색 */
+  --bg:light-dark(#eef0f4,#111318);
+  --ink:light-dark(#191b20,#f2f3f6);
+  --soft:light-dark(#7a7f8c,#8d92a0);
+  --line:light-dark(#e3e6ec,#2b2e36);
+  --card:light-dark(#ffffff,#1b1d23);
+  --row:light-dark(#f2f3f7,#24262d);
+  --acc:light-dark(#3557e0,#5b78f5);--on-acc:#ffffff;
+  --sel:light-dark(#191b20,#f2f3f6);--on-sel:light-dark(#ffffff,#111318);
+  --r-card:22px;
+  --shadow:0 1px 2px light-dark(rgba(20,24,40,.04),rgba(0,0,0,0));
+}
+body{font-family:"Inter","Noto Sans KR",-apple-system,"Apple SD Gothic Neo",sans-serif;letter-spacing:-.01em;background:var(--bg)}
+button,input,select,textarea{font-family:inherit}
+
+/* 머리띠: 바탕과 같은 색, 큰 굵은 제목 */
+.top{background:var(--head,var(--bg));color:var(--on-head,var(--ink));border-bottom:0;padding-bottom:10px}
+.top h1{font-size:32px;font-weight:800;letter-spacing:-.03em}
+.top.compact h1{font-size:28px}
+.today{opacity:1;color:var(--soft);font-size:13px;font-weight:500}
+.gear{opacity:1;color:var(--ink);background:var(--card);border-radius:50%;width:40px;height:40px;top:calc(14px + env(safe-area-inset-top))}
+h2,h3,.sub{font-weight:800;letter-spacing:-.02em}
+
+/* 카드 */
+.card,.stats div,.donecal,.view>.list,.login form,.bn,.homegrid button{background:var(--card);border:0;border-radius:var(--r-card);box-shadow:var(--shadow)}
+.card{padding:18px}
+.stats div{border-radius:18px;padding:12px 8px}
+.stats b{font-weight:800;letter-spacing:-.02em}
+
+/* 목록 = 흰 카드 안의 연회색 둥근 줄 */
+.view>.list{padding:10px;margin-bottom:14px}
+.view>.list:has(>li.empty:only-child){background:none;box-shadow:none}
+.view>.list>li{background:var(--row);border-bottom:0!important;border-radius:14px;padding:12px;margin-bottom:6px}
+.view>.list>li:last-child{margin-bottom:0}
+.view>.list>li.empty{background:none}
+.view>.list>.dayhead{background:none;padding:12px 4px 4px;font-weight:800}
+.view>.list>.dayrow{padding:0}
+.dayrow.open{border-bottom:0!important;box-shadow:inset 0 0 0 2px var(--sel)}
+.dayhead2{padding:12px}
+
+/* 입력칸: 바탕 위에선 흰색, 카드 안에선 연회색 */
+input,select,textarea,.thform textarea,.thnote textarea,#memoText{background:var(--card);border:1px solid transparent;border-radius:14px}
+.card input,.card select,.card textarea,.sheet-in input,.sheet-in select,.sheet-in textarea,.bn input,.sedit input{background:var(--row)}
+input:focus,select:focus,textarea:focus{border-color:var(--acc);outline:0}
+input::placeholder,textarea::placeholder{color:var(--soft)}
+
+/* 버튼 */
+.btn{border-radius:14px;border:0;background:var(--card);font-weight:700}
+.card .btn:not(.primary),.sheet-in .btn:not(.primary){background:var(--row)}
+.btn.primary{background:var(--acc);color:var(--on-acc);border:0}
+.btn.stop{background:var(--sel);color:var(--on-sel);border:0}
+.btn.ghost{background:none}
+.addset,.drop{border:1.5px dashed var(--line)!important;background:none!important}
+.link{color:var(--soft)}
+
+/* 칩: 흰 알약, 고른 것은 검정 (밤엔 흰색) */
+.chips button,.cats button,.gymparts button,.tlctl button,.catbtn{border:0;background:var(--card);font-weight:600}
+.card .chips button,.card .catbtn,.view>.list .catbtn{background:var(--card)}
+.chips .on,.gymparts button.on,.tlctl button.on{background:var(--sel);color:var(--on-sel)}
+.cats button.on{box-shadow:inset 0 0 0 2px var(--sel);border:0}
+.chips .add-chip,.cats .catedit{background:none;box-shadow:inset 0 0 0 1.5px var(--line)}
+.seg button{border:0;border-radius:14px;background:var(--card);font-weight:700}
+.seg button.on{background:var(--sel);color:var(--on-sel)}
+.seg .small{background:none;box-shadow:inset 0 0 0 1.5px var(--line)}
+.calmode{background:var(--card);border-radius:999px;padding:4px;width:max-content;margin-left:auto}
+.calmode button{border:0;border-radius:999px;min-height:32px;font-weight:600}
+.calmode button.on{background:var(--sel);color:var(--on-sel);border:0}
+
+/* 체크: 둥근 네모, 완료하면 파란색 + 흰 체크 */
+.check{border-radius:7px;border:2px solid light-dark(#c9cdd6,#4a4e58);background:var(--card)}
+.done .check{background:var(--acc) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5'/%3E%3C/svg%3E") center/72% no-repeat;border-color:var(--acc)}
+.list .done .txt{color:var(--soft)}
+
+/* 타이머 숫자 */
+.clock{font-weight:800;letter-spacing:-.03em;font-feature-settings:"tnum"}
+
+/* 달력 */
+.days button{border-radius:12px}
+.days button.sel,.tbday.sel{background:var(--acc);color:var(--on-acc)}
+.days button.is-today{color:var(--acc);text-decoration:none}
+.week span:first-child{color:var(--soft)}
+
+/* 아래 탭 */
+.tabs{background:var(--card);border-top:0;box-shadow:0 -1px 0 var(--line)}
+.tabs .on{color:var(--ink)}
+.tabs .home b,.navprev .home b{background:var(--sel);color:var(--on-sel)}
+.tabs .home.on b{outline-color:var(--sel)}
+
+/* 아래에서 올라오는 창 */
+.sheet{background:rgba(10,12,20,.4)}
+.sheet-in{background:var(--card);border:0;border-radius:26px 26px 0 0}
+.pick button,.mgsum,.mgpart{background:var(--row);border:0;border-radius:14px}
+.pick button.on{box-shadow:inset 0 0 0 2px var(--sel);border:0}
+.sedit{background:var(--row)}
+.mgrow button:not(.del){background:var(--card);border:0}
+
+/* 홈 벤토 카드 (이미지처럼 파란 타이머, 검은 D-day, 노란 메모) */
+.bento{gap:10px}
+.bn{padding:14px;gap:8px}
+.bnhead b{font-weight:800}
+.bnlist{gap:6px}
+.bnlist li{background:var(--row);border-radius:12px;min-height:38px}
+.bn-timer{background:var(--acc);color:#fff}
+.bnclock{font-size:30px;font-weight:800;letter-spacing:-.03em}
+.bn-timer .btn{background:#fff;color:var(--acc);font-weight:700}
+.bn-timer.on .btn{background:none;border:2px solid #fff;color:#fff}
+.bn-dday{background:light-dark(#1c1d21,#2a2c34);color:#fff;box-shadow:none}
+.bn-dday .big{font-size:32px;font-weight:800;letter-spacing:-.03em}
+.bn-dday .meta{color:rgba(255,255,255,.6)}
+.wbars i{border-radius:6px}
+.hb i{background:var(--row);height:14px}
+.hb i.full{background:#3fb68b}
+.hb i.part{background:#3fb68b;opacity:.45}
+.bn-memo{background:light-dark(#fff5d9,#2c2714)}
+.bn-memo .btn{background:var(--sel);color:var(--on-sel)}
+
+/* 홈 메뉴 칸, 통계 */
+.homegrid button.on,.navprev button.on{box-shadow:inset 0 0 0 2px var(--sel);border:0}
+.cbars i{border-radius:6px 6px 0 0}
+.tl{background:var(--row);border:0}

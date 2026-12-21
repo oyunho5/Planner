@@ -12,8 +12,9 @@
 // 데이터는 항상 이 기기(localStorage)에 먼저 저장해서 화면이 바로 바뀌고,
 // 로그인한 상태면 뒤이어 Supabase(인터넷 서버)에도 저장합니다.
 const KEY = 'planner.v1';
+const OKEY = 'planner.outbox';   // 서버에 아직 못 보낸 기록 목록 (이 기기에만)
 const KINDS = ['todos', 'workouts', 'study', 'events', 'gym_times', 'notes'];   // Supabase의 표 이름과 같아요
-const APP_VERSION = '2026.12.20-48';   // 고칠 때마다 올려요. 설정 화면에 보여요
+const APP_VERSION = '2026.12.20-51';   // 고칠 때마다 올려요. 설정 화면에 보여요
 const empty = () => ({ todos: [], workouts: [], study: [], events: [], gym_times: [], notes: [], timer: null });
 
 // config.js에 주소와 키가 있으면 Supabase에 연결, 없으면 null (이 기기에만 저장)
@@ -32,30 +33,51 @@ const store = {
   },
   save() {
     try { localStorage.setItem(KEY, JSON.stringify(this.data)); }
-    catch (e) { toast('이 브라우저에서는 저장할 수 없어요'); }
+    catch (e) { toast('이 브라우저에서는 저장이 안 돼요'); }
   },
-  // 서버에 보내는 일. 실패해도 이 기기에는 남아 있어요.
-  async cloud(promise) {
-    if (!db || !user) return;
+  // 서버에 보내는 일. 실패해도 이 기기에는 남아 있고, '보낼 목록'에 적어 뒀다가 다시 보내요.
+  // (예전에는 실패하면 그대로 끝이라, 폰에만 있고 PC에는 안 보이는 기록이 생겼어요)
+  outbox: (() => { try { return JSON.parse(localStorage.getItem(OKEY)) || []; } catch (e) { return []; } })(),
+  saveOutbox() { try { localStorage.setItem(OKEY, JSON.stringify(this.outbox)); } catch (e) {} },
+  queue(kind, id, del) {
+    this.outbox = this.outbox.filter(o => !(o.kind === kind && o.id === id));
+    this.outbox.push({ kind, id, del: !!del }); this.saveOutbox();
+  },
+  async cloud(promise, kind, id, del) {
+    if (!db || !user) { if (db && kind) this.queue(kind, id, del); return; }
     const { error } = await promise;
-    if (error) { console.error(error); toast('저장하지 못했어요. 인터넷 연결을 확인해 주세요'); }
+    if (error) { console.error(error); if (kind) this.queue(kind, id, del); toast('서버 저장 실패. 다음에 다시 보낼게요'); }
+  },
+  // 못 보낸 기록을 다시 보내요. 고친 기록도 지금 이 기기에 있는 모습 그대로 통째로 보내요.
+  async flush() {
+    if (!db || !user || !this.outbox.length) return;
+    const left = [];
+    for (const o of this.outbox) {
+      const x = o.del ? null : this.data[o.kind]?.find(x => x.id === o.id);
+      if (!o.del && !x) continue;   // 이미 지운 기록이면 보낼 필요 없어요
+      const { error } = o.del ? await db.from(o.kind).delete().eq('id', o.id) : await db.from(o.kind).upsert(x);
+      if (error) { console.error('outbox', o, error); left.push(o); }
+    }
+    this.outbox = left; this.saveOutbox();
   },
   add(kind, item) {
     item.id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
     this.data[kind].unshift(item); this.save();
-    if (db) this.cloud(db.from(kind).insert(item));
+    if (db) this.cloud(db.from(kind).insert(item), kind, item.id);
   },
   remove(kind, id) {
     this.data[kind] = this.data[kind].filter(x => x.id !== id); this.save();
-    if (db) this.cloud(db.from(kind).delete().eq('id', id));
+    if (db) this.cloud(db.from(kind).delete().eq('id', id), kind, id, true);
   },
   update(kind, id, patch) {
     const x = this.data[kind].find(x => x.id === id); if (x) Object.assign(x, patch); this.save();
-    if (db) this.cloud(db.from(kind).update(patch).eq('id', id));
+    if (db) this.cloud(db.from(kind).update(patch).eq('id', id), kind, id);
   },
   // 서버에서 내 데이터를 전부 받아와 이 기기 데이터를 바꿉니다. (다른 기기에서 쓴 것 반영)
   async pull() {
-    if (!db || !user) return;
+    if (!db || !user) return false;
+    await this.flush();   // 먼저 못 보낸 것부터 보내요
+    const before = JSON.stringify(KINDS.map(k => this.data[k]));
     const res = await Promise.all(KINDS.map(k => db.from(k).select('*').order('created_at', { ascending: false })));
     // 표마다 따로 확인해요. 한 표가 없어도(예: events 표를 아직 안 만듦) 나머지는 받아와요.
     const ok = KINDS.filter((k, i) => !res[i].error && Array.isArray(res[i].data));
@@ -63,17 +85,28 @@ const store = {
     if (!ok.includes('events') && ok.length) toast('일정 표가 아직 없어요. supabase.sql의 4번을 실행해 주세요');
     else if (!ok.includes('gym_times') && ok.length) toast('운동 시간 표가 아직 없어요. supabase.sql의 11번을 실행해 주세요');
     else if (!ok.includes('notes') && ok.length) toast('생각 표가 아직 없어요. supabase.sql의 13번을 실행해 주세요');
-    if (!ok.length) { toast('서버에서 불러오지 못했어요'); return; }
+    if (!ok.length) { toast('서버에서 불러오지 못했어요'); return false; }
     const cloudEmpty = ok.every(k => res[KINDS.indexOf(k)].data.length === 0);
     const localHas = ok.some(k => this.data[k].length);
     if (cloudEmpty && localHas) {
       // 처음 로그인: 이 기기에 있던 기록을 서버로 올립니다
       await Promise.all(ok.filter(k => this.data[k].length).map(k => this.cloud(db.from(k).upsert(this.data[k]))));
-      toast('이 기기의 기록을 계정에 옮겼어요');
-      return;
+      toast('이 기기의 기록을 계정에 올렸어요');
+      return false;
     }
-    ok.forEach(k => this.data[k] = res[KINDS.indexOf(k)].data.map(({ user_id, created_at, ...row }) => row));
+    ok.forEach(k => {
+      const remote = res[KINDS.indexOf(k)].data.map(({ user_id, created_at, ...row }) => row);
+      // 아직 못 보낸 기록은 서버 것으로 덮어쓰지 않고 이 기기 것을 지켜요 (다음에 다시 보내요)
+      const wait = this.outbox.filter(o => o.kind === k);
+      if (!wait.length) return (this.data[k] = remote);
+      const gone = new Set(wait.filter(o => o.del).map(o => o.id));
+      const mine = new Map(wait.filter(o => !o.del).map(o => [o.id, this.data[k].find(x => x.id === o.id)]).filter(e => e[1]));
+      const merged = remote.filter(x => !gone.has(x.id)).map(x => mine.get(x.id) || x);
+      for (const [id, x] of mine) if (!merged.some(r => r.id === id)) merged.unshift(x);
+      this.data[k] = merged;
+    });
     this.save();
+    return JSON.stringify(KINDS.map(k => this.data[k])) !== before;   // 바뀐 게 있으면 true
   }
 };
 
@@ -110,8 +143,9 @@ const defaultRoutines = () => [
   { name: '점심', start: '12:30', steps: [{ t: '점심 먹기', m: 30 }, { t: '산책', m: 10 }, { t: '오후 할 일 확인', m: 5 }] },
   { name: '밤', start: '22:30', steps: [{ t: '씻기', m: 15 }, { t: '내일 할 일 적기', m: 5 }, { t: '일기 쓰기', m: 10 }, { t: '휴대폰 내려놓기', m: 5 }] }
 ];
-let settings = { theme: 'system', accent: '', head: '', parts: defaultParts(), cats: defaultCats(), routines: defaultRoutines() };
+let settings = { theme: 'system', accent: '', head: '', parts: defaultParts(), cats: defaultCats(), routines: defaultRoutines(), ddays: [] };
 try { settings = { ...settings, ...JSON.parse(localStorage.getItem(SKEY)) }; } catch (e) {}
+if (!Array.isArray(settings.ddays)) settings.ddays = [];   // D-day 목록 [{ name, date }]
 // 예전 설정에 복근·하체 부위가 없으면 한 번만 넣어 줘요 (지운 뒤 다시 생기지 않게 표시)
 if (!settings.partsV2) {
   for (const p of defaultParts().slice(3)) if (!settings.parts.some(q => q.name === p.name)) settings.parts.push(p);
@@ -119,9 +153,9 @@ if (!settings.partsV2) {
   try { localStorage.setItem(SKEY, JSON.stringify(settings)); } catch (e) {}
 }
 // 부위·종목·분류(shared)는 계정에도 저장해서 모든 기기가 같게 봐요. 화면 색·모드는 기기마다 따로예요.
-const sharedJSON = () => JSON.stringify({ parts: settings.parts, cats: settings.cats, routines: settings.routines });
+const sharedJSON = () => JSON.stringify({ parts: settings.parts, cats: settings.cats, routines: settings.routines, ddays: settings.ddays });
 if (settings.savedAt == null)   // 예전 버전에서 고친 적이 있으면 1, 기본 그대로면 0
-  settings.savedAt = sharedJSON() === JSON.stringify({ parts: defaultParts(), cats: defaultCats(), routines: defaultRoutines() }) ? 0 : 1;
+  settings.savedAt = sharedJSON() === JSON.stringify({ parts: defaultParts(), cats: defaultCats(), routines: defaultRoutines(), ddays: [] }) ? 0 : 1;
 let lastShared = sharedJSON(), pushTimer;
 function saveSettings() {
   const now = sharedJSON();
@@ -130,7 +164,7 @@ function saveSettings() {
 }
 async function pushSettings() {
   if (!db || !user) return;
-  const { error } = await db.from('user_settings').upsert({ user_id: user.id, data: { parts: settings.parts, cats: settings.cats, routines: settings.routines, savedAt: settings.savedAt } });
+  const { error } = await db.from('user_settings').upsert({ user_id: user.id, data: { parts: settings.parts, cats: settings.cats, routines: settings.routines, ddays: settings.ddays, savedAt: settings.savedAt } });
   if (error) console.error('settings push', error);
 }
 function mergeShared(remote) {
@@ -141,6 +175,7 @@ function mergeShared(remote) {
   }
   for (const rc of remote.cats || []) if (!settings.cats.some(c => c.name === rc.name)) settings.cats.push(rc);
   for (const rr of remote.routines || []) if (!settings.routines.some(r => r.name === rr.name)) settings.routines.push(rr);
+  for (const rd of remote.ddays || []) if (!settings.ddays.some(d => d.name === rd.name && d.date === rd.date)) settings.ddays.push(rd);
 }
 // 처음 맞춘 뒤에는: 서버와 비교해서 더 최근에 고친 쪽으로 맞춰요
 async function syncSettings() {
@@ -158,10 +193,12 @@ async function syncSettings() {
   if (!remote || (settings.savedAt || 0) > (remote.savedAt || 0)) return pushSettings();
   // 예전 버전이 저장한 서버 데이터에는 루틴이 없어요 → 그럴 땐 이 기기 루틴을 그대로 둬요
   const rRoutines = Array.isArray(remote.routines) ? remote.routines : settings.routines;
-  if ((remote.savedAt || 0) > (settings.savedAt || 0) || sharedJSON() !== JSON.stringify({ parts: remote.parts, cats: remote.cats, routines: rRoutines })) {
+  const rDdays = Array.isArray(remote.ddays) ? remote.ddays : settings.ddays;   // D-day도 마찬가지
+  if ((remote.savedAt || 0) > (settings.savedAt || 0) || sharedJSON() !== JSON.stringify({ parts: remote.parts, cats: remote.cats, routines: rRoutines, ddays: rDdays })) {
     if (Array.isArray(remote.parts) && remote.parts.length) settings.parts = remote.parts;
     if (Array.isArray(remote.cats) && remote.cats.length) settings.cats = remote.cats;
     settings.routines = rRoutines;
+    settings.ddays = rDdays;
     settings.savedAt = remote.savedAt || 0; lastShared = sharedJSON();
     try { localStorage.setItem(SKEY, JSON.stringify(settings)); } catch (e) {}
   }
@@ -183,7 +220,7 @@ const COLORS = ['', '#ffffff', '#6b6b6b', '#e5484d', '#ff8a3d', '#f5c400', '#2f9
 function renderSettings() {
   document.querySelectorAll('#themeChips button').forEach(b => b.classList.toggle('on', b.dataset.t === settings.theme));
   const sw = (key, label) => COLORS.map(c => `<button type="button" data-k="${key}" data-c="${c}" class="${settings[key] === c ? 'on' : ''}"
-      style="background:${c || (key === 'head' ? '#000' : 'linear-gradient(135deg,#000 50%,#fff 50%)')}" aria-label="${c || '기본'}"></button>`).join('')
+      style="background:${c || (key === 'head' ? '#000' : 'linear-gradient(135deg,#000 50%,#fff 50%)')}" aria-label="${c || '기본 흑백'}"></button>`).join('')
     + `<label>직접<input type="color" data-k="${key}" value="${settings[key] || '#000000'}" aria-label="${label} 직접 고르기"></label>`;
   $('accSw').innerHTML = sw('accent', '포인트 색');
   $('headSw').innerHTML = sw('head', '머리띠 색');
@@ -191,10 +228,9 @@ function renderSettings() {
   $('iconPrev').src = localStorage.getItem(IKEY) || 'icon-180.png';
   renderPush();
 }
-$('settingsBtn').addEventListener('click', () => { renderSettings(); $('settingsView').hidden = false; });
-$('settingsClose').addEventListener('click', () => $('settingsView').hidden = true);
+// 오른쪽 위 톱니 버튼 → 편집 화면 (기능 목록 + 바로가기 + 설정)
+$('settingsBtn').addEventListener('click', () => { homeEditing = false; showView('edit'); });
 $('settingsView').addEventListener('click', e => {
-  if (e.target === $('settingsView')) return $('settingsView').hidden = true;   // 바깥 어두운 부분 누르면 닫기
   const t = e.target.closest('[data-t]'); if (t) settings.theme = t.dataset.t;
   const c = e.target.closest('button[data-c]'); if (c) settings[c.dataset.k] = c.dataset.c;
   if (e.target.id === 'resetColors') { settings.accent = ''; settings.head = ''; }
@@ -220,7 +256,7 @@ $('catView').addEventListener('click', e => {
   if (e.target === $('catView') || e.target.id === 'catClose') return closeCatEdit();
   const cd = e.target.closest('[data-catdel]');
   if (cd) {
-    if (settings.cats.length === 1) return toast('분류가 하나 이상 필요해요');
+    if (settings.cats.length === 1) return toast('분류는 하나 이상 있어야 해요');
     const c = settings.cats.splice(+cd.dataset.catdel, 1)[0]; saveSettings(); renderCatEdit();
     toast(`${c.name} 분류를 지웠어요 (이미 만든 것은 그대로 남아요)`);
   }
@@ -245,7 +281,7 @@ $('catView').addEventListener('change', e => {
 const pushReady = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
 function renderPush() {
   let msg;
-  if (!pushReady()) msg = '알림은 홈 화면 앱에서만 켤 수 있어요. Safari → 공유 → 홈 화면에 추가 후 다시 시도해 주세요.';
+  if (!pushReady()) msg = '이 화면에서는 알림을 쓸 수 없어요. 아이폰 Safari → 공유 → 홈 화면에 추가 후, 홈 화면 앱에서 켜 주세요.';
   else if (!db || !user) msg = '로그인해야 알림을 받을 수 있어요.';
   else if (!cfg.VAPID_PUBLIC_KEY) msg = '서버 알림 설정이 아직 안 됐어요.';
   else if (Notification.permission === 'granted') msg = '알림이 켜져 있어요. 다른 기기에서도 받으려면 그 기기에서도 켜 주세요.';
@@ -279,7 +315,7 @@ $('pushTest').addEventListener('click', async () => {
 
 // 최신 버전 받기: 폰에 저장해 둔 옛 파일을 지우고 다시 불러와요 (기록은 그대로예요)
 async function refreshApp() {
-  toast('업데이트 중…');
+  toast('최신 버전을 받는 중...');
   try {
     const regs = await navigator.serviceWorker?.getRegistrations() || [];
     await Promise.all(regs.map(r => r.update().catch(() => {})));
@@ -320,7 +356,7 @@ $('iconFile').addEventListener('change', e => {
   img.onerror = () => { URL.revokeObjectURL(src); toast('이 이미지는 열 수 없어요'); };
   img.src = src;
 });
-$('iconReset').addEventListener('click', () => { localStorage.removeItem(IKEY); setIcon(''); toast('기본 아이콘으로 되돌렸어요'); });
+$('iconReset').addEventListener('click', () => { localStorage.removeItem(IKEY); setIcon(''); toast('기본 아이콘으로 돌렸어요'); });
 
 // ---------- 운동 부위·종목 편집 (운동 탭의 "편집" 버튼) ----------
 // 이름 바꾸기, 순서 바꾸기(▲▼), 다른 부위로 옮기기, 지우기, 추가하기
@@ -392,14 +428,14 @@ $('exMgr').addEventListener('click', e => {
     if (row) swap(P[i].ex, j, j + d); else { swap(P, i, i + d); gymPart = 0; }
   }
   if (act === 'delpart') {
-    if (P.length === 1) return toast('부위가 하나 이상 필요해요');
+    if (P.length === 1) return toast('부위는 하나 이상 있어야 해요');
     const p = P.splice(i, 1)[0]; gymPart = 0; toast(`${p.name} 부위를 지웠어요 (지난 기록은 남아 있어요)`);
   }
   if (act === 'parts') { const n = P[i].ex[j]; const same = mgOpen === n && mgAt === i; mgOpen = same ? '' : n; mgAt = i; return renderExMgr(); }
   if (act === 'fold') { const n = P[i].name; mgFold.has(n) ? mgFold.delete(n) : mgFold.add(n); return renderExMgr(); }
   if (act === 'tog') {   // 부위 하나를 켜고 끄기 (최소 한 부위는 남아야 해요)
     const n = P[i].ex[j], q = P[+b.dataset.k], k = q.ex.indexOf(n);
-    if (k >= 0) { if (partsOf(n).length === 1) return toast('부위를 하나 이상 선택하세요'); q.ex.splice(k, 1); toast(`${n}: ${q.name}에서 뺐어요`); }
+    if (k >= 0) { if (partsOf(n).length === 1) return toast('부위는 하나 이상 골라야 해요'); q.ex.splice(k, 1); toast(`${n}: ${q.name}에서 뺐어요`); }
     else { q.ex.push(n); toast(`${n}: ${q.name}에도 넣었어요`); }
   }
   if (act === 'delex') {
@@ -416,7 +452,7 @@ $('exMgr').addEventListener('click', e => {
 });
 
 // ---------- 화면 전환 (아래 탭) ----------
-const titles = { home: 'MENU', todo: '할 일', cal: '캘린더', gym: '운동', study: '공부 시간', stats: '통계', think: '생각', routine: '루틴' };
+const titles = { home: '홈', edit: '편집', todo: '할 일', cal: '캘린더', gym: '운동', study: '공부 시간', stats: '통계', think: '생각', routine: '루틴' };
 // 아래 탭 이름(짧게)과 아이콘
 const tabNames = { todo: '할 일', cal: '캘린더', gym: '운동', study: '공부', stats: '통계', think: '생각', routine: '루틴' };
 const ICONS = {
@@ -453,11 +489,12 @@ function markTabs() {
   $('tabs').querySelector('.home').classList.toggle('on', !navSlots.includes(currentView));   // 메뉴 화면이거나 바로가기에 없는 화면
 }
 
-// ---------- 홈 메뉴 ----------
+// ---------- 편집 화면: 모든 기능 + 바로가기 바꾸기 (+ 아래에 설정) ----------
 let homeEditing = false, homeSlot = 0;
-function renderHome() {
-  $('homeEdit').textContent = homeEditing ? '완료' : '편집';
-  $('homeHelp').textContent = homeEditing ? '바꿀 칸을 누른 뒤 넣을 기능을 선택하세요.' : '원하는 기능을 선택하세요.';
+function renderEdit() {
+  renderSettings();
+  $('homeEdit').textContent = homeEditing ? '완료' : '바로가기 바꾸기';
+  $('homeHelp').textContent = homeEditing ? '아래 칸을 누르고, 그 칸에 넣을 기능을 고르세요.' : '기능을 누르면 그 화면으로 가요.';
   $('homePrev').hidden = !homeEditing;
   if (homeEditing) {
     const slot = i => `<button type="button" data-slot="${i}" class="${i === homeSlot ? 'on' : ''}">${ICONS[navSlots[i]]}<span>${tabNames[navSlots[i]]}</span></button>`;
@@ -469,10 +506,10 @@ function renderHome() {
     return `<button type="button" data-v="${v}" class="${cls}">${ICONS[v]}<span>${titles[v]}</span>${tag}</button>`;
   }).join('');
 }
-$('view-home').addEventListener('click', e => {
-  if (e.target.id === 'homeEdit') { homeEditing = !homeEditing; homeSlot = 0; renderHome(); return; }
+$('view-edit').addEventListener('click', e => {
+  if (e.target.id === 'homeEdit') { homeEditing = !homeEditing; homeSlot = 0; renderEdit(); return; }
   const s = e.target.closest('button[data-slot]');
-  if (s) { homeSlot = +s.dataset.slot; renderHome(); return; }
+  if (s) { homeSlot = +s.dataset.slot; renderEdit(); return; }
   const b = e.target.closest('#homeGrid button[data-v]'); if (!b) return;
   if (homeEditing) {
     const v = b.dataset.v, old = navSlots.indexOf(v);
@@ -480,15 +517,135 @@ $('view-home').addEventListener('click', e => {
     navSlots[homeSlot] = v;
     saveNav(); renderTabs();
     homeSlot = (homeSlot + 1) % 4;   // 다음 칸으로 넘어가요
-    renderHome();
+    renderEdit();
   } else showView(b.dataset.v);
+});
+
+// ---------- 홈: 오늘 한눈에 보기 ----------
+// 새 기능은 D-day와 메모뿐이고, 나머지 칸은 있던 기록(할 일, 공부 타이머, 루틴)을 그대로 보여 줘요.
+function greeting() { const h = new Date().getHours(); return h < 5 ? '좋은 밤이에요' : h < 12 ? '좋은 아침이에요' : h < 18 ? '좋은 오후예요' : '좋은 저녁이에요'; }
+// 이번 주 월요일 ~ 일요일 날짜
+function weekDates() { const off = (new Date().getDay() + 6) % 7, mon = addDays(today(), -off); return [0, 1, 2, 3, 4, 5, 6].map(i => addDays(mon, i)); }
+const HOME_TODOS = 3;   // 홈에는 할 일을 3개까지만 (한 화면에 다 들어가게)
+const dLabel = date => { const n = Math.round((parse(date) - parse(today())) / 86400000); return n === 0 ? 'D-DAY' : n > 0 ? `D-${n}` : `D+${-n}`; };
+// 가장 가까운 D-day: 아직 안 온 것 중 제일 빠른 것, 없으면 가장 최근에 지난 것
+function nextDday() {
+  const t = today(), L = [...settings.ddays].sort((a, b) => a.date.localeCompare(b.date));
+  return L.find(d => d.date >= t) || L[L.length - 1] || null;
+}
+const lastSubject = () => { const S = store.data.study; return store.data.timer?.subject || (S.length ? S[S.length - 1].subject || '' : ''); };
+function renderHome() {
+  const t = today(), W = weekDates();
+  // 1) 오늘 할 일: 오늘 날짜 + 밀린 일. 안 한 일이 먼저
+  const todos = store.data.todos.filter(x => x.date === t || (!x.done && x.date < t))
+    .sort((a, b) => a.done - b.done || a.date.localeCompare(b.date));
+  const nDone = todos.filter(x => x.done).length, more = todos.length - HOME_TODOS;
+  const todoRows = todos.slice(0, HOME_TODOS).map(x => `<li class="${x.done ? 'done' : ''}" data-id="${esc(x.id)}">
+      <button class="check" data-hb="toggle" aria-label="완료 표시"></button><span class="txt">${esc(x.text)}</span>${x.date < t && !x.done ? '<span class="meta">밀림</span>' : ''}</li>`).join('');
+  // 2) 집중 타이머 = 공부 타이머
+  const tm = store.data.timer, subj = lastSubject();
+  // 3) D-day
+  const dd = nextDday();
+  // 4) 이번 주 완료율: 날짜마다 (완료한 할 일 ÷ 그날 할 일)
+  let wDone = 0, wAll = 0;
+  const bars = W.map(d => {
+    const L = store.data.todos.filter(x => x.date === d), k = L.filter(x => x.done).length;
+    wDone += k; wAll += L.length;
+    const r = L.length ? k / L.length : 0;
+    return `<span class="${d === t ? 'now' : ''}${d > t ? ' later' : ''}" title="${md(d)} ${L.length ? Math.round(r * 100) + '%' : '할 일 없음'}"><i style="--h:${Math.max(r * 100, 6)}%;opacity:${L.length ? 1 : .25}"></i><em>${'월화수목금토일'[W.indexOf(d)]}</em></span>`;
+  }).join('');
+  // 5) 습관 = 루틴. 칸이 진할수록 그날 단계를 많이 한 거예요 (이 기기 기록)
+  const log = rtLogGet(), run = rtLoad();
+  const todayFrac = rt => { const st = run.r[rt.name]?.st || {}; return rt.steps.length ? rt.steps.filter(x => st[x.t] === 'd').length / rt.steps.length : 0; };
+  const habits = settings.routines.slice(0, 3).map(rt => `<div class="hb"><span>${esc(rt.name)}</span>${W.map(d => {
+      const f = d === t ? todayFrac(rt) : d < t ? (log[d]?.[rt.name] || 0) : 0;
+      return `<i class="${f >= 1 ? 'full' : f > 0 ? 'part' : ''}"></i>`;
+    }).join('')}</div>`).join('');
+  // 6) 메모: 가장 최근 메모 + 바로 적기
+  const memos = store.data.notes.filter(x => x.area === 'memo').sort((a, b) => (b.updated_at || '').localeCompare(a.updated_at || ''));
+  const last = memos[0];
+
+  $('bento').innerHTML = `
+    <div class="bn wide bn-todo">
+      <button type="button" class="bnhead" data-go="todo"><b>오늘 할 일</b><span class="meta">${nDone} / ${todos.length} 완료${more > 0 ? ` · ${more}개 더` : ''} ›</span></button>
+      <ul class="bnlist">${todoRows || '<li class="empty">오늘 할 일이 없어요. 눌러서 추가해요</li>'}</ul>
+    </div>
+    <div class="bn bn-timer ${tm ? 'on' : ''}">
+      <button type="button" class="bnhead" data-go="study"><b>집중 타이머</b><span>›</span></button>
+      <p class="bnclock ${tm?.pausedAt ? 'paused' : ''}" id="bnClock">00:00:00</p>
+      <div class="bnrow"><button class="btn" type="button" data-hb="timer">${tm ? '끝' : '시작'}</button><span class="meta">${tm?.pausedAt ? '휴식 중' : esc(subj) || '공부'}</span></div>
+    </div>
+    <button type="button" class="bn bn-dday" data-hb="dday">
+      <b>${dd ? esc(dd.name) + '까지' : 'D-day'}</b>
+      <span class="big">${dd ? dLabel(dd.date) : '+ 추가'}</span>
+      <span class="meta">${dd ? pretty(dd.date) + (settings.ddays.length > 1 ? ` · 외 ${settings.ddays.length - 1}개` : '') : '시험, 전역, 약속...'}</span>
+    </button>
+    <button type="button" class="bn bn-rate" data-go="todo">
+      <span class="bnhead"><b>이번 주 완료율</b><span class="meta">${wAll ? Math.round(wDone / wAll * 100) + '%' : '-'}</span></span>
+      <span class="wbars">${bars}</span>
+    </button>
+    <button type="button" class="bn bn-habit" data-go="routine">
+      <span class="bnhead"><b>습관</b><span class="meta">루틴 ›</span></span>
+      <span class="hbs">${habits || '<span class="meta">루틴 탭에서 만들어요</span>'}</span>
+    </button>
+    <form class="bn wide bn-memo" id="bnMemo">
+      <button type="button" class="bnhead" data-go="memo"><b>메모</b><span class="meta">${memos.length ? `생각 탭에 ${memos.length}개 ›` : '생각 탭에 쌓여요 ›'}</span></button>
+      ${last ? `<p class="bnmemo">${esc(last.body)}</p>` : ''}
+      <div class="bnrow"><input id="bnMemoText" placeholder="떠오른 걸 적어요" autocomplete="off" aria-label="메모"><button class="btn primary" type="submit">적기</button></div>
+    </form>`;
+  updateClock();
+}
+$('bento').addEventListener('click', e => {
+  const h = e.target.closest('[data-hb]');
+  if (h) {
+    const k = h.dataset.hb;
+    if (k === 'toggle') {
+      const id = h.closest('li[data-id]').dataset.id, x = store.data.todos.find(x => x.id === id);
+      store.update('todos', id, { done: !x.done }); if (!x.done) toast('완료!');
+    }
+    if (k === 'timer') toggleStudy(lastSubject());
+    if (k === 'dday') return openDday();
+    return renderHome();
+  }
+  const g = e.target.closest('[data-go]'); if (!g) return;
+  if (g.dataset.go === 'memo') { thArea = 'memo'; thEdit = ''; return showView('think'); }
+  showView(g.dataset.go);
+});
+$('bento').addEventListener('submit', e => {
+  e.preventDefault();
+  const body = $('bnMemoText').value.trim(); if (!body) return;
+  store.add('notes', { area: 'memo', topic: MEMO_TOPIC, body, updated_at: new Date().toISOString() });
+  renderHome(); toast('적었어요. 생각 탭 "메모"에도 있어요');
+});
+
+// D-day 편집 (계정에 저장돼서 모든 기기가 같아요)
+function renderDday() {
+  const L = [...settings.ddays].sort((a, b) => a.date.localeCompare(b.date));
+  $('ddayList').innerHTML = L.length ? L.map(d => `<li data-i="${settings.ddays.indexOf(d)}"><span class="main"><span class="txt">${esc(d.name)}</span><span class="meta">${pretty(d.date)}</span></span>
+      <b class="dd">${dLabel(d.date)}</b><button class="del" type="button" data-dd="del" aria-label="삭제">×</button></li>`).join('')
+    : '<li class="empty">아직 D-day가 없어요</li>';
+}
+function openDday() { $('ddayDate').value = ''; renderDday(); $('ddayView').hidden = false; }
+function closeDday() { $('ddayView').hidden = true; if (currentView === 'home') renderHome(); }
+$('ddayClose').addEventListener('click', closeDday);
+$('ddayView').addEventListener('click', e => {
+  if (e.target === $('ddayView')) return closeDday();
+  const b = e.target.closest('[data-dd="del"]'); if (!b) return;
+  settings.ddays.splice(+b.closest('li').dataset.i, 1); saveSettings(); renderDday(); toast('삭제했어요');
+});
+$('ddayForm').addEventListener('submit', e => {
+  e.preventDefault();
+  const name = $('ddayName').value.trim(), date = $('ddayDate').value; if (!name || !date) return;
+  settings.ddays.push({ name, date }); saveSettings();
+  $('ddayName').value = ''; renderDday(); toast('추가했어요');
 });
 
 function showView(v) {
   currentView = v;
   document.querySelectorAll('.view').forEach(s => s.hidden = s.id !== 'view-' + v);
   markTabs();
-  $('viewTitle').textContent = titles[v];
+  $('viewTitle').textContent = v === 'home' ? greeting() : titles[v];
+  document.querySelector('.top').classList.toggle('compact', v === 'home');   // 홈은 머리띠를 조금 작게 (한 화면에 다 보이게)
   render[v]();
   try { localStorage.setItem('planner.tab', v); } catch (e) {}
 }
@@ -604,7 +761,7 @@ $('todoList').addEventListener('click', e => {
   if (btn.dataset.act === 'memo') return openMemo(id);
   if (btn.dataset.act === 'toggle') {
     const x = store.data.todos.find(x => x.id === id); store.update('todos', id, { done: !x.done });
-    if (x.done && !x.memo) toast('완료 · 항목을 누르면 메모를 남길 수 있어요');
+    if (x.done && !x.memo) toast('완료! 글자를 누르면 메모를 쓸 수 있어요');
   }
   if (btn.dataset.act === 'del') { store.remove('todos', id); toast('삭제했어요'); }
   renderTodo();
@@ -619,7 +776,17 @@ $('todoFilter').addEventListener('click', e => {
 // ---------- 3-2) 캘린더 ----------
 let calMonth = new Date(); calMonth.setDate(1);
 let selDay = today();
+// 보기 방식: 'day'(일) / 'week'(주, 기본) / 'month'(월). 이 기기에만 기억해요
+const CALMODE_KEY = 'planner.calMode';
+let calMode = (() => { try { return localStorage.getItem(CALMODE_KEY) || 'week'; } catch (e) { return 'week'; } })();
+if (!['day', 'week', 'month'].includes(calMode)) calMode = 'week';
 function renderCal() {
+  $('calMode').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.m === calMode));
+  $('calMonthBox').hidden = calMode !== 'month';
+  $('calTimeBox').hidden = calMode === 'month';
+  $('prevMonth').setAttribute('aria-label', { day: '전날', week: '지난주', month: '지난달' }[calMode]);
+  $('nextMonth').setAttribute('aria-label', { day: '다음 날', week: '다음 주', month: '다음 달' }[calMode]);
+  if (calMode !== 'month') { renderTimeBlocks(); renderDay(); return; }
   const y = calMonth.getFullYear(), m = calMonth.getMonth();
   $('monthLabel').textContent = `${y}년 ${m + 1}월`;
   const start = new Date(y, m, 1 - new Date(y, m, 1).getDay()); // 달력 첫 칸(일요일)
@@ -665,7 +832,7 @@ function renderDay() {
     ${!evs.length && !todos.length && !gym.length && !total ? '<p class="meta">기록이 없어요</p>' : ''}`;
 }
 const evLine = x => `<div class="ev" data-id="${esc(x.id)}">
-      <span class="main">${x.time ? `<b>${esc(x.time)}</b> ` : ''}${esc(x.title)} <span class="meta">${x.remind === -1 && x.notify_at ? ` · 알림 ${atLabel(x.notify_at)}` : x.remind != null ? ` · 알림 ${x.remind === 0 ? '정시' : x.remind >= 1440 ? '하루 전' : x.remind >= 60 ? (x.remind / 60) + '시간 전' : x.remind + '분 전'}` : ''}</span></span>
+      <span class="main">${x.time ? `<b>${esc(x.time)}${x.end_time ? '–' + esc(x.end_time) : ''}</b> ` : ''}${esc(x.title)} <span class="meta">${x.remind === -1 && x.notify_at ? ` · 알림 ${atLabel(x.notify_at)}` : x.remind != null ? ` · 알림 ${x.remind === 0 ? '정시' : x.remind >= 1440 ? '하루 전' : x.remind >= 60 ? (x.remind / 60) + '시간 전' : x.remind + '분 전'}` : ''}</span></span>
       ${catBtn('events', x)}<button class="del" type="button" aria-label="일정 지우기">×</button></div>`;
 // ---------- 이미 만든 할 일·일정의 분류 바꾸기 ----------
 // 줄 오른쪽의 작은 분류 버튼을 누르면 고르는 창이 떠요
@@ -711,7 +878,7 @@ function saveMemo(text) {
   if (!memoId) return;
   const x = store.data.todos.find(x => x.id === memoId);
   const memo = text.trim() || null;
-  if (x && (x.memo || null) !== memo) { store.update('todos', memoId, { memo }); toast(memo ? '메모를 저장했어요' : '메모를 삭제했어요'); }
+  if (x && (x.memo || null) !== memo) { store.update('todos', memoId, { memo }); toast(memo ? '메모를 저장했어요' : '메모를 지웠어요'); }
   closeMemo(); renderTodo(); if (currentView === 'cal') renderCal();
 }
 $('memoSave').addEventListener('click', () => saveMemo($('memoText').value));
@@ -775,12 +942,13 @@ $('evForm').addEventListener('submit', e => {
   e.preventDefault();
   const cat = settings.cats.find(c => c.name === evCat) || settings.cats[0];
   const time = $('evTime').value || null;
+  const end_time = time && $('evEnd').value ? $('evEnd').value : null;   // 끝 시간은 시작 시간이 있을 때만
   const rv = $('evRemind').value;
   let remind = rv === '' ? null : rv === 'custom' ? -1 : +rv;   // -1 = 직접 정한 시각
   // 알릴 시각 = 일정 시각(시간 없으면 오전 9시) - 미리 알릴 분
   let notify_at = null;
   if (remind === -1) {
-    if (!$('evAt').value) return toast('알림 받을 날짜와 시각을 선택하세요');
+    if (!$('evAt').value) return toast('알림 받을 날짜와 시각을 골라 주세요');
     notify_at = new Date($('evAt').value).toISOString();   // 'YYYY-MM-DDTHH:MM'은 내 폰 시간 기준으로 읽혀요
   } else if (remind !== null) {
     const [hh, mm] = (time || '09:00').split(':').map(Number);
@@ -789,16 +957,142 @@ $('evForm').addEventListener('submit', e => {
   }
   // 이미 지난 시각이면 알림은 보내지 않아요
   const past = !notify_at || new Date(notify_at) < new Date();
-  store.add('events', { title: $('evTitle').value.trim(), time, date: selDay, cat: cat.name, color: cat.color, remind, notify_at, notified: past });
-  $('evTitle').value = ''; $('evTime').value = ''; $('evAt').value = '';
+  store.add('events', { title: $('evTitle').value.trim(), time, end_time, date: selDay, cat: cat.name, color: cat.color, remind, notify_at, notified: past });
+  $('evTitle').value = ''; $('evTime').value = ''; $('evEnd').value = ''; $('evAt').value = '';
   renderCal(); toast('일정을 추가했어요');
 });
 $('dayDetail').addEventListener('click', e => {
   const ev = e.target.closest('.ev'); if (ev && e.target.closest('.del')) { store.remove('events', ev.dataset.id); renderCal(); }
 });
 $('calGrid').addEventListener('click', e => { const b = e.target.closest('button[data-d]'); if (b) { selDay = b.dataset.d; renderCal(); } });
-$('prevMonth').addEventListener('click', () => { calMonth.setMonth(calMonth.getMonth() - 1); renderCal(); });
-$('nextMonth').addEventListener('click', () => { calMonth.setMonth(calMonth.getMonth() + 1); renderCal(); });
+// ‹ › 는 보기에 따라 하루 / 한 주 / 한 달씩 움직여요
+function calMove(n) {
+  if (calMode === 'month') { calMonth.setMonth(calMonth.getMonth() + n); return renderCal(); }
+  const d = parse(selDay); d.setDate(d.getDate() + n * (calMode === 'week' ? 7 : 1));
+  selDay = ymd(d); calMonth = new Date(d.getFullYear(), d.getMonth(), 1); renderCal();
+}
+$('prevMonth').addEventListener('click', () => calMove(-1));
+$('nextMonth').addEventListener('click', () => calMove(1));
+$('calMode').addEventListener('click', e => {
+  const b = e.target.closest('[data-m]'); if (!b) return;
+  calMode = b.dataset.m; try { localStorage.setItem(CALMODE_KEY, calMode); } catch (err) {}
+  if (calMode === 'month') { const d = parse(selDay); calMonth = new Date(d.getFullYear(), d.getMonth(), 1); }
+  renderCal();
+});
+
+// ---------- 3-2-1) 주·일 보기: 시간 칸에 블록 ----------
+// 일정(시작~끝, 끝이 없으면 1시간), 공부 기록(시작~끝), 운동 시간을 요일 × 시간 칸에 블록으로 그려요.
+// 폰에서도 7일이 한 화면에 들어가게 칸을 좁히고 글씨를 작게 해요. 블록을 누르면 전체 내용이 떠요.
+const HOUR_PX = 44;   // 한 시간 높이
+const monOf = s => { const d = parse(s); d.setDate(d.getDate() - (d.getDay() + 6) % 7); return d; };   // 그 주 월요일
+const hNum = t => { const [h, m] = t.split(':').map(Number); return h + m / 60; };   // '09:30' → 9.5
+const isoH = (iso, day) => { const d = new Date(iso); const off = Math.round((parse(ymd(d)) - parse(day)) / 864e5); return off * 24 + d.getHours() + d.getMinutes() / 60; };
+const hLabel = h => `${String(Math.floor(h) % 24).padStart(2, '0')}:${String(Math.round(h % 1 * 60)).padStart(2, '0')}`;
+// 이 날의 블록들 { kind, id, s, e(시), title, color }
+function dayBlocks(d) {
+  const D = store.data, out = [];
+  for (const x of D.events) if (x.date === d && x.time) {
+    const s = hNum(x.time); let e = x.end_time ? hNum(x.end_time) : s + 1;
+    if (e <= s) e = s + 1;
+    out.push({ kind: 'ev', id: x.id, s, e, title: x.title, color: safeColor(x.color) });
+  }
+  for (const x of D.study) if (x.date === d && x.start_at && x.end_at) {
+    const s = isoH(x.start_at, d), e = isoH(x.end_at, d);
+    if (e > s) out.push({ kind: 'st', id: x.id, s, e, title: x.subject || '공부' });
+  }
+  const g = gymTimeRec(d);
+  if (g && g.start_at && g.end_at) {
+    const s = isoH(g.start_at, d), e = isoH(g.end_at, d);
+    const parts = [...new Set(D.workouts.filter(x => x.date === d).map(x => recPart(x)))];
+    const named = parts.filter(p => p !== '기타');
+    if (e > s) out.push({ kind: 'gy', id: d, s, e, title: named.length ? named.join('·') : '운동' });
+  }
+  // 겹치는 블록은 옆으로 나란히: 겹치는 묶음마다 줄(lane)을 나눠요
+  out.sort((a, b) => a.s - b.s || b.e - a.e);
+  let group = [], groupEnd = -1;
+  const close = () => { const n = Math.max(...group.map(b => b.lane)) + 1; group.forEach(b => b.lanes = n); group = []; };
+  for (const b of out) {
+    if (group.length && b.s >= groupEnd) close();
+    const lanes = []; group.forEach(x => { lanes[x.lane] = Math.max(lanes[x.lane] || 0, x.e); });
+    b.lane = lanes.findIndex(end => end <= b.s); if (b.lane < 0) b.lane = lanes.length;
+    group.push(b); groupEnd = Math.max(groupEnd, b.e);
+  }
+  if (group.length) close();
+  return out;
+}
+// 배경색이 밝으면 검은 글씨, 어두우면 흰 글씨
+const inkOn = c => { const n = parseInt(c.slice(1), 16); return ((n >> 16) * 299 + (n >> 8 & 255) * 587 + (n & 255) * 114) / 1000 > 150 ? '#000' : '#fff'; };
+function renderTimeBlocks() {
+  const days = [];
+  if (calMode === 'day') days.push(selDay);
+  else { const m = monOf(selDay); for (let i = 0; i < 7; i++) { const d = new Date(m); d.setDate(m.getDate() + i); days.push(ymd(d)); } }
+  const a = parse(days[0]), b = parse(days[days.length - 1]);
+  $('monthLabel').textContent = calMode === 'day' ? pretty(selDay)
+    : `${a.getMonth() + 1}월 ${a.getDate()}일 – ${a.getMonth() === b.getMonth() ? '' : (b.getMonth() + 1) + '월 '}${b.getDate()}일`;
+  const blocks = days.map(dayBlocks);
+  const all = blocks.flat();
+  // 보여줄 시간: 기본 8시~22시, 그 밖의 블록이 있으면 늘려요
+  const h0 = Math.max(0, Math.min(8, ...all.map(x => Math.floor(x.s))));
+  const h1 = Math.min(24, Math.max(22, ...all.map(x => Math.ceil(x.e))));
+  const H = (h1 - h0) * HOUR_PX;
+  // 시간 없는 일정은 위 "종일" 줄에
+  const allDay = days.map(d => store.data.events.filter(x => x.date === d && !x.time));
+  const has = (kind, d) => store.data[kind].some(x => x.date === d);
+  const head = days.map(d => {
+    const x = parse(d);
+    const cls = [d === today() && 'is-today', d === selDay && calMode === 'week' && 'sel', x.getDay() === 0 && 'sun'].filter(Boolean).join(' ');
+    return `<button type="button" class="tbday ${cls}" data-d="${d}"><span class="wd">${'일월화수목금토'[x.getDay()]}</span><b>${x.getDate()}</b><span class="dots">${has('todos', d) ? '<i class="dot t"></i>' : ''}</span></button>`;
+  }).join('');
+  const allRow = allDay.some(l => l.length) ? `<div class="tbrow tball"><span class="tbh">종일</span>${allDay.map(l =>
+    `<div>${l.map(x => `<button type="button" class="blk k-ev" data-bk="ev" data-bid="${esc(x.id)}" style="--c:${safeColor(x.color)};--k:${inkOn(safeColor(x.color))}">${esc(x.title)}</button>`).join('')}</div>`).join('')}</div>` : '';
+  let hours = '';
+  for (let h = h0; h < h1; h += 2) hours += `<span style="top:${(h - h0) * HOUR_PX}px">${String(h).padStart(2, '0')}</span>`;
+  const now = new Date(), nowH = now.getHours() + now.getMinutes() / 60;
+  const cols = days.map((d, i) => `<div class="tbcol ${d === today() ? 'is-today' : ''}" data-d="${d}">${blocks[i].map(x => {
+    const top = (x.s - h0) * HOUR_PX, ht = Math.max(18, (Math.min(x.e, h1) - x.s) * HOUR_PX - 2);
+    const style = `top:${top}px;height:${ht}px;left:calc(${x.lane / x.lanes * 100}% + 1px);width:calc(${100 / x.lanes}% - 2px)` + (x.kind === 'ev' ? `;--c:${x.color};--k:${inkOn(x.color)}` : '');
+    return `<button type="button" class="blk k-${x.kind}" data-bk="${x.kind}" data-bid="${esc(x.id)}" style="${style}"><span class="bt">${esc(x.title)}</span>${ht >= 34 && x.lanes === 1 ? `<span class="bm">${hLabel(x.s)}</span>` : ''}</button>`;
+  }).join('')}${d === today() && nowH >= h0 && nowH < h1 ? `<i class="now" style="top:${(nowH - h0) * HOUR_PX}px"></i>` : ''}</div>`).join('');
+  $('tbGrid').className = 'tb ' + calMode;
+  $('tbGrid').innerHTML = `<div class="tbrow tbhead"><span class="tbh"></span>${head}</div>${allRow}
+    <div class="tbrow tbbody" style="height:${H}px;--hp:${HOUR_PX}px"><span class="tbh">${hours}</span>${cols}</div>`;
+}
+$('tbGrid').addEventListener('click', e => {
+  const blk = e.target.closest('[data-bk]');
+  if (blk) return openBlock(blk.dataset.bk, blk.dataset.bid, blk.closest('[data-d]')?.dataset.d);
+  const day = e.target.closest('.tbday');
+  if (day) { selDay = day.dataset.d; if (calMode === 'week') renderCal(); }
+});
+// 블록 자세히 보기
+function openBlock(kind, id, d) {
+  const D = store.data; let title = '', body = '';
+  const line = (k, v) => `<p class="blkline"><span class="meta">${k}</span>${v}</p>`;
+  if (kind === 'ev') {
+    const x = D.events.find(x => x.id === id); if (!x) return;
+    d = x.date; title = x.title;
+    body = line('날짜', pretty(x.date)) + line('시간', x.time ? `${esc(x.time)}${x.end_time ? ' – ' + esc(x.end_time) : ''}` : '종일')
+      + (x.cat ? line('분류', `<i class="cdot" style="background:${safeColor(x.color)}"></i>${esc(x.cat)}`) : '')
+      + `<button class="btn blkdel" type="button" data-evdel="${esc(x.id)}">일정 지우기</button>`;
+  } else if (kind === 'st') {
+    const x = D.study.find(x => x.id === id); if (!x) return;
+    d = x.date; title = x.subject || '공부';
+    body = line('날짜', pretty(x.date)) + line('시간', `${hm(x.start_at)} – ${hm(x.end_at)}`) + line('공부한 시간', mins(x.minutes))
+      + (x.breaks?.length ? line('휴식', x.breaks.filter(b => b.s && b.e).map(b => `${hm(b.s)}–${hm(b.e)}`).join(', ') || `${x.breaks.length}번`) : '');
+  } else {
+    const gt = gymTime(id); d = id; title = '운동';
+    const gym = D.workouts.filter(x => x.date === id);
+    const parts = [...new Set(gym.map(x => recPart(x)))];
+    body = line('날짜', pretty(id)) + (gt ? line('시간', gt.label) : '') + (parts.length ? line('부위', parts.map(esc).join(', ')) : '')
+      + (gym.length ? line('종목', `${new Set(gym.map(x => x.name)).size}개 · ${gym.reduce((a, x) => a + (x.detail?.length || x.sets || 0), 0)}세트`) : '');
+  }
+  if (d && d !== selDay) { selDay = d; renderCal(); }
+  $('blkTitle').textContent = title; $('blkBody').innerHTML = body; $('blkView').hidden = false;
+}
+$('blkView').addEventListener('click', e => {
+  if (e.target === $('blkView') || e.target.id === 'blkClose') { $('blkView').hidden = true; return; }
+  const del = e.target.closest('[data-evdel]');
+  if (del) { store.remove('events', del.dataset.evdel); $('blkView').hidden = true; renderCal(); toast('일정을 지웠어요'); }
+});
 
 // ---------- 3-3) 운동 ----------
 // 세트 입력 줄: 무게와 횟수를 세트마다 따로. 처음엔 3세트, "+ 세트 추가"는 바로 위 세트 값을 복사해요.
@@ -824,7 +1118,7 @@ function renderSets() {
 // 슈퍼세트로 함께 할 두 번째 종목 (없으면 '')
 let supName = '';
 function renderSupSel() {
-  $('supSel').innerHTML = `<option value="">단일 종목 (슈퍼세트 없음)</option>` + settings.parts.map(p =>
+  $('supSel').innerHTML = `<option value="">슈퍼세트 없음 (한 종목만)</option>` + settings.parts.map(p =>
     `<optgroup label="${esc(p.name)}">${p.ex.filter(n => n !== gymEx).map(n => `<option value="${esc(n)}" ${n === supName ? 'selected' : ''}>+ ${esc(n)} (슈퍼세트)</option>`).join('')}</optgroup>`).join('');
 }
 $('supSel').addEventListener('change', () => { supName = $('supSel').value; renderSets(); renderGymPicked(); });
@@ -836,7 +1130,7 @@ $('setRows').addEventListener('input', e => {
 $('setRows').addEventListener('click', e => {
   const row = e.target.closest('.setrow'), b = e.target.closest('button'); if (!row || !b) return;
   const set = setDraft[+row.dataset.i];
-  if (b.dataset.act === 'del') { if (setDraft.length === 1) return toast('세트가 하나 이상 필요해요'); setDraft.splice(+row.dataset.i, 1); }
+  if (b.dataset.act === 'del') { if (setDraft.length === 1) return toast('세트는 하나 이상 있어야 해요'); setDraft.splice(+row.dataset.i, 1); }
   if (b.dataset.act === 'drop') {
     // 새 드롭 줄: 바로 앞 무게의 약 75%(2.5kg 단위)로 미리 채워 둬요
     const last = set.drops.length ? set.drops[set.drops.length - 1] : set;
@@ -901,7 +1195,7 @@ function recPart(x, name = x.name) {
 }
 
 function renderGymPicked() {
-  $('gymPicked').innerHTML = !gymEx ? '<span class="meta">종목을 먼저 선택하세요</span>'
+  $('gymPicked').innerHTML = !gymEx ? '<span class="meta">위에서 종목을 골라 주세요</span>'
     : supName ? `${esc(gymEx)} + ${esc(supName)} <span class="meta">· 슈퍼세트</span>`
     : `${esc(gymEx)} <span class="meta">· ${esc(partsOf(gymEx).join('·') || partOf(gymEx))}</span>`;
 }
@@ -914,7 +1208,7 @@ function renderGym() {
     `<button type="button" data-part="${i}" class="${i === gymPart ? 'on' : ''}">${esc(p.name)}</button>`).join('')
     + `<button type="button" class="small add-chip" data-add="part">+ 부위</button>`
     + `<button type="button" class="small" data-edit="1">편집</button>`;
-  $('exStep').textContent = part ? `2. ${part.name} 종목` : '2. 종목';
+  $('exStep').textContent = part ? `2. ${part.name} 종목 고르기` : '2. 종목 고르기';
   $('exChips').innerHTML = part ? part.ex.map(n =>
     `<button type="button" data-ex="${esc(n)}" class="${n === gymEx ? 'on' : ''}">${esc(n)}</button>`).join('')
     + `<button type="button" class="add-chip" data-add="ex">+ 종목</button>` : '';
@@ -935,7 +1229,7 @@ function renderGym() {
   if (gymMode === 'today') {
     const list = dayOrder(all.filter(x => x.date === today()));
     $('gymList').innerHTML = timeRow(today())
-      + (list.length ? list.map(item).join('') : '<li class="empty">오늘 기록이 없어요 · 지난 기록은 \'날짜별\'에서</li>');
+      + (list.length ? list.map(item).join('') : '<li class="empty">오늘 기록이 없어요. "날짜별"에서 지난 기록을 볼 수 있어요</li>');
   } else {
     const dates = [...new Set(all.map(x => x.date).concat(gymAll || !part ? store.data.gym_times.map(x => x.date) : []))].sort().reverse().slice(0, 30);
     // 날짜마다 요약 한 줄 ("가슴·어깨 · 4종목 12세트"), 누르면 그날 기록이 펼쳐져요
@@ -1017,9 +1311,9 @@ $('addForm').addEventListener('submit', e => {
 $('gymAllBtn').addEventListener('click', () => { gymAll = !gymAll; renderGym(); });
 $('gymForm').addEventListener('submit', e => {
   e.preventDefault();
-  if (!gymEx) return toast('종목을 먼저 선택하세요');
+  if (!gymEx) return toast('먼저 위에서 종목을 골라 주세요');
   const detail = readSets();
-  if (!detail.length) return toast('한 세트 이상 횟수를 입력하세요');
+  if (!detail.length) return toast('횟수를 한 세트 이상 적어 주세요');
   // sets/reps/kg 칸은 예전 방식과 맞추려고 같이 저장해요 (세트 수, 첫 세트 횟수, 가장 무거운 무게)
   const kgs = detail.map(d => d.kg).filter(k => k != null);
   store.add('workouts', { name: gymEx, sets: detail.length, reps: detail[0].reps, kg: kgs.length ? Math.max(...kgs) : null, detail, date: $('gymDate').value || today() });
@@ -1028,7 +1322,7 @@ $('gymForm').addEventListener('submit', e => {
 $('gymList').addEventListener('click', e => {
   if (e.target.closest('[data-gtdel]')) {
     const x = gymTimeRec(e.target.closest('li.gtime').dataset.date);
-    if (x) { store.remove('gym_times', x.id); renderGym(); toast('운동 시간을 삭제했어요'); }
+    if (x) { store.remove('gym_times', x.id); renderGym(); toast('운동 시간을 지웠어요'); }
     return;
   }
   const dh = e.target.closest('[data-day]');
@@ -1066,12 +1360,13 @@ const restMs = (t, now) => (t.breaks || []).reduce((a, b) => a + (b.e - b.s), 0)
 function updateClock() {
   const t = store.data.timer, now = Date.now();
   $('clock').textContent = t ? fmt(now - t.start - restMs(t, now)) : '00:00:00';
+  const hc = $('bnClock'); if (hc) hc.textContent = t ? fmt(now - t.start - restMs(t, now)) : '00:00:00';
   $('breakInfo').hidden = !(t && (t.pausedAt || t.breaks?.length));
-  if (t) $('breakInfo').textContent = t.pausedAt ? `휴식 중 ${fmt(now - t.pausedAt)} · 총 휴식 ${mins(Math.round(restMs(t, now) / 60000))}` : `휴식 ${t.breaks.length}번 · ${mins(Math.round(restMs(t, now) / 60000))}`;
+  if (t && !$('breakInfo').hidden) $('breakInfo').textContent = t.pausedAt ? `휴식 중 ${fmt(now - t.pausedAt)} · 총 휴식 ${mins(Math.round(restMs(t, now) / 60000))}` : `휴식 ${t.breaks.length}번 · ${mins(Math.round(restMs(t, now) / 60000))}`;
 }
 function syncTimerUI() {
   const t = store.data.timer, on = !!t;
-  $('timerBtn').textContent = on ? '공부 종료' : '공부 시작';
+  $('timerBtn').textContent = on ? '공부 끝' : '공부 시작';
   $('timerBtn').classList.toggle('stop', on);
   $('breakBtn').hidden = !on;
   $('breakBtn').textContent = t?.pausedAt ? '다시 시작' : '휴식';
@@ -1083,14 +1378,16 @@ function syncTimerUI() {
 $('breakBtn').addEventListener('click', () => {
   const t = store.data.timer; if (!t) return;
   t.breaks ??= [];
-  if (t.pausedAt) { t.breaks.push({ s: t.pausedAt, e: Date.now() }); t.pausedAt = null; toast('다시 집중!'); }
-  else { t.pausedAt = Date.now(); toast('휴식 중 · 이 시간은 공부 시간에서 빠져요'); }
+  if (t.pausedAt) { t.breaks.push({ s: t.pausedAt, e: Date.now() }); t.pausedAt = null; toast('다시 공부 시작!'); }
+  else { t.pausedAt = Date.now(); toast('휴식 시작. 쉬는 시간은 공부 시간에서 빠져요'); }
   store.save(); syncTimerUI();
 });
-$('timerBtn').addEventListener('click', () => {
+$('timerBtn').addEventListener('click', () => toggleStudy($('studySubject').value.trim()));
+// 공부 타이머 시작/끝 (공부 탭 버튼과 홈의 집중 타이머 칸이 같이 써요)
+function toggleStudy(subject) {
   const t = store.data.timer;
   if (!t) {
-    store.data.timer = { start: Date.now(), subject: $('studySubject').value.trim() }; store.save();
+    store.data.timer = { start: Date.now(), subject }; store.save();
   } else {
     const now = Date.now();
     if (t.pausedAt) { (t.breaks ??= []).push({ s: t.pausedAt, e: now }); t.pausedAt = null; }   // 쉬던 중에 끝내면 거기까지 휴식
@@ -1098,11 +1395,11 @@ $('timerBtn').addEventListener('click', () => {
     const breaks = (t.breaks || []).filter(b => b.e - b.s >= 60000).map(b => ({ s: new Date(b.s).toISOString(), e: new Date(b.e).toISOString() }));
     store.data.timer = null;
     // 시작·끝 시각도 함께 저장해서, 나중에 하루 중 언제 공부했는지 볼 수 있어요
-    if (minutes >= 1) { store.add('study', { minutes, subject: t.subject || $('studySubject').value.trim(), date: ymd(new Date(t.start)), start_at: new Date(t.start).toISOString(), end_at: new Date(now).toISOString(), ...(breaks.length ? { breaks } : {}) }); toast(`${mins(minutes)} 기록했어요`); }
-    else { store.save(); toast('1분 미만은 기록되지 않아요'); }
+    if (minutes >= 1) { store.add('study', { minutes, subject: t.subject || subject, date: ymd(new Date(t.start)), start_at: new Date(t.start).toISOString(), end_at: new Date(now).toISOString(), ...(breaks.length ? { breaks } : {}) }); toast(`${mins(minutes)} 기록했어요`); }
+    else { store.save(); toast('1분 미만은 기록하지 않아요'); }
   }
-  syncTimerUI(); renderStudy();
-});
+  syncTimerUI(); if (currentView === 'study') renderStudy();
+}
 // 직접 추가: 날짜 + 시작 시각 + 끝 시각 → 공부한 분은 자동 계산
 // 끝이 시작보다 이르면 자정을 넘긴 걸로 봐요 (예: 23:00 → 01:00 = 2시간)
 function manualRange() { return withBreaks(timeRange($('studyDate').value || today(), $('studyStart').value, $('studyEnd').value), $('studyForm')); }
@@ -1145,8 +1442,8 @@ $('studyForm').addEventListener('input', () => {
 });
 $('studyForm').addEventListener('submit', e => {
   e.preventDefault();
-  const r = manualRange(); if (!r) return toast('시작·종료 시각을 선택하세요');
-  const subject = $('manualSubject').value.trim(); if (!subject) return toast('과목을 입력해 주세요');
+  const r = manualRange(); if (!r) return toast('시작과 끝 시각을 골라 주세요');
+  const subject = $('manualSubject').value.trim(); if (!subject) return toast('공부 이름을 적어 주세요');
   if (r.minutes < 1) return toast('휴식이 공부 시간보다 길어요');
   store.add('study', { minutes: r.minutes, subject, date: r.date, start_at: r.st.toISOString(), end_at: r.en.toISOString(), ...(r.breaks.length ? { breaks: r.breaks } : {}) });
   $('studyStart').value = ''; $('studyEnd').value = ''; $('studyBreaks').innerHTML = ''; $('studyCalc').textContent = '시작과 끝을 고르면 공부 시간이 계산돼요.';
@@ -1182,7 +1479,7 @@ $('studyList').addEventListener('submit', e => {
     renaming = null; openGroup = d + '|' + to; renderStudy(); return toast('이름을 바꿨어요');
   }
   const f = e.target, id = f.dataset.id, v = n => f.elements[n].value.trim();
-  if (!v('subject')) return toast('과목을 입력해 주세요');
+  if (!v('subject')) return toast('공부 이름을 적어 주세요');
   const patch = { subject: v('subject'), date: v('date') };
   const r = withBreaks(timeRange(patch.date, v('start'), v('end')), f);
   const had = store.data.study.find(x => x.id === id)?.breaks?.length;
@@ -1191,12 +1488,12 @@ $('studyList').addEventListener('submit', e => {
     Object.assign(patch, { minutes: r.minutes, start_at: r.st.toISOString(), end_at: r.en.toISOString() });
     if (r.breaks.length || had) patch.breaks = r.breaks.length ? r.breaks : null;   // 휴식 칸은 쓸 때만 보내요
   }
-  else if (v('start') || v('end')) return toast('시작·종료를 모두 입력하거나 모두 비워 주세요');
+  else if (v('start') || v('end')) return toast('시작과 끝을 둘 다 넣거나 둘 다 비워 주세요');
   else if (+v('minutes') > 0) Object.assign(patch, { minutes: +v('minutes'), start_at: null, end_at: null }, had ? { breaks: null } : {});
-  else return toast('시간을 입력해 주세요');
+  else return toast('시간을 넣어 주세요');
   store.update('study', id, patch);
   editId = ''; openGroup = patch.date + '|' + patch.subject;   // 고친 기록이 있는 묶음을 열어 둬요
-  renderStudy(); toast('수정했어요');
+  renderStudy(); toast('고쳤어요');
 });
 $('studyList').addEventListener('click', e => {
   const dh = e.target.closest('[data-day]');
@@ -1308,8 +1605,8 @@ function renderStudy() {
         <span class="tot">${mins(total)}</span><span class="chev">›</span></button></li>` + (open ? gs.map(grpHtml).join('') : '');
   }).join('');
   $('studyList').innerHTML = html || (studyMode === 'today' && groups.length
-    ? '<li class="empty">오늘 기록이 없어요 · 지난 기록은 \'날짜별\'에서</li>'
-    : '<li class="empty">타이머를 시작하거나 직접 기록해 보세요</li>');
+    ? '<li class="empty">오늘 기록이 없어요. "날짜별"에서 지난 기록을 볼 수 있어요</li>'
+    : '<li class="empty">타이머를 켜거나 직접 입력해 보세요</li>');
   syncTimerUI();
 }
 
@@ -1385,7 +1682,7 @@ function renderStats() {
     .map(([k, v]) => `<div><b>${v}</b><span>${k}</span></div>`).join('');
   const sBars = B.map((b, i) => { const v = S.filter(x => x.date >= b.from && x.date <= b.to).reduce((a, x) => a + x.minutes, 0);
     return { v, x: xLabel(b, i), tip: `${tipDate(b)} · 공부 ${v ? mins(v) : '없음'}` }; });
-  $('stStudyChart').innerHTML = barChart('s', year ? '달마다 공부한 시간' : '날마다 공부한 시간', '', sBars, mins, '막대를 누르면 자세히 볼 수 있어요');
+  $('stStudyChart').innerHTML = barChart('s', year ? '달마다 공부한 시간' : '날마다 공부한 시간', '', sBars, mins, '막대를 누르면 시간이 보여요');
   const subj = {};
   for (const x of S) subj[x.subject || '공부'] = (subj[x.subject || '공부'] || 0) + x.minutes;
   const sRows = Object.entries(subj).sort((a, b) => b[1] - a[1]).map(([n, v]) => [n, v, `${Math.round(v / sTotal * 100)}%`]);
@@ -1436,7 +1733,7 @@ function renderLift() {
   // 많이 한 종목이 위로
   const cnt = n => store.data.workouts.filter(x => x.name === n).length;
   names.sort((a, b) => cnt(b) - cnt(a));
-  if (!names.length) { $('stLift').innerHTML = '<p class="meta">운동을 기록하면 종목별 무게 변화가 여기에 그려져요</p>'; return; }
+  if (!names.length) { $('stLift').innerHTML = '<p class="meta">운동 기록이 생기면 종목마다 무게가 어떻게 늘었는지 보여줘요</p>'; return; }
   if (!names.includes(liftEx)) liftEx = names[0];
   const pts = liftPoints(liftEx), body = pts.every(p => !p.kg);   // 무게가 없으면(맨몸) 횟수로 그려요
   const val = p => body ? p.reps : p.kg, unit = body ? '회' : 'kg';
@@ -1474,11 +1771,13 @@ $('view-stats').addEventListener('change', e => { if (e.target.id === 'liftSel')
 
 // ---------- 3-6) 생각 (팁·메모) ----------
 // 메모 하나 = { area: 'todo'|'cal'|'gym'|'study', topic: 분류/부위/과목 이름, body: 글, updated_at }
-const AREAS = [['todo', '할 일', '분류'], ['cal', '캘린더', '분류'], ['gym', '운동', '부위'], ['study', '공부', '과목']];
+const AREAS = [['memo', '메모', ''], ['todo', '할 일', '분류'], ['cal', '캘린더', '분류'], ['gym', '운동', '부위'], ['study', '공부', '과목']];
+const MEMO_TOPIC = '홈 메모';   // 홈의 메모 칸에서 쓴 글은 생각 탭 "메모"에 이 이름으로 쌓여요
 let thArea = 'gym', thTopic = '', thEdit = '';
 try { thArea = localStorage.getItem('planner.thArea') || 'gym'; } catch (e) {}
 // 고를 수 있는 칸: 할 일·캘린더는 분류, 운동은 부위, 공부는 기록에 있는 과목 이름 (+ 메모가 남아 있는 옛 이름)
 function thTopics(area) {
+  if (area === 'memo') return [MEMO_TOPIC];
   const base = area === 'gym' ? settings.parts.map(p => p.name)
     : area === 'study' ? store.data.study.map(x => x.subject || '공부')
     : settings.cats.map(c => c.name);
@@ -1498,11 +1797,12 @@ function renderThink() {
   const topics = thTopics(thArea);
   if (!topics.includes(thTopic)) thTopic = topics[0] || '';
   $('thTopicLabel').textContent = `2. ${label}`;
+  $('thTopicLabel').hidden = $('thTopics').hidden = thArea === 'memo';   // 메모는 고를 칸이 하나뿐이라 숨겨요
   const cnt = t => N.filter(x => x.area === thArea && x.topic === t).length;
   $('thTopics').innerHTML = topics.length ? topics.map(t => `<button type="button" data-tt="${esc(t)}" class="${t === thTopic ? 'on' : ''}">${esc(t)}${cnt(t) ? `<span class="cnt">${cnt(t)}</span>` : ''}</button>`).join('')
-    : `<span class="meta">${thArea === 'study' ? '공부를 기록하면 과목이 여기에 생겨요' : '먼저 ' + label + '를 만들어 주세요'}</span>`;
+    : `<span class="meta">${thArea === 'study' ? '공부 기록을 하면 과목이 여기 생겨요' : '먼저 ' + label + '를 만들어 주세요'}</span>`;
   $('thForm').hidden = !thTopic;
-  $('thText').placeholder = thTopic ? `${thTopic}에 대한 생각이나 팁` : '';
+  $('thText').placeholder = thArea === 'memo' ? '떠오른 걸 적어요 (홈의 메모 칸에서도 쓸 수 있어요)' : thTopic ? `${thTopic}에 대한 생각이나 팁` : '';
   const list = N.filter(x => x.area === thArea && x.topic === thTopic)
     .sort((a, b) => (b.updated_at || '').localeCompare(a.updated_at || ''));
   $('thList').innerHTML = !thTopic ? '' : list.length ? list.map(x => {
@@ -1525,7 +1825,7 @@ $('thForm').addEventListener('submit', e => {
   e.preventDefault();
   const body = $('thText').value.trim(); if (!body || !thTopic) return;
   store.add('notes', { area: thArea, topic: thTopic, body, updated_at: new Date().toISOString() });
-  $('thText').value = ''; renderThink(); toast('저장했어요');
+  $('thText').value = ''; renderThink(); toast('적었어요');
 });
 $('thList').addEventListener('click', e => {
   const b = e.target.closest('[data-th]'); if (!b) return;
@@ -1534,10 +1834,10 @@ $('thList').addEventListener('click', e => {
   if (act === 'cancel') thEdit = '';
   if (act === 'save') {
     const body = b.closest('.thnote').querySelector('textarea').value.trim();
-    if (!body) return toast('내용이 비어 있어요. 삭제하려면 "지우기"를 누르세요');
-    store.update('notes', id, { body, updated_at: new Date().toISOString() }); thEdit = ''; toast('수정했어요');
+    if (!body) return toast('비어 있어요. 지우려면 "지우기"를 눌러 주세요');
+    store.update('notes', id, { body, updated_at: new Date().toISOString() }); thEdit = ''; toast('고쳤어요');
   }
-  if (act === 'del') { store.remove('notes', id); thEdit = ''; toast('삭제했어요'); }
+  if (act === 'del') { store.remove('notes', id); thEdit = ''; toast('지웠어요'); }
   renderThink();
 });
 
@@ -1551,7 +1851,20 @@ function rtLoad() {
   let r = null; try { r = JSON.parse(localStorage.getItem(RUN_KEY)); } catch (e) {}
   return r && r.date === today() ? r : { date: today(), r: {} };
 }
-function rtSave(run) { try { localStorage.setItem(RUN_KEY, JSON.stringify(run)); } catch (e) {} }
+function rtSave(run) { try { localStorage.setItem(RUN_KEY, JSON.stringify(run)); } catch (e) {} rtLogDay(run); }
+// 홈의 "습관" 칸용: 날짜마다 루틴을 얼마나 했는지 (0~1) 남겨요. 이 기기에만, 최근 60일만.
+const RLOG_KEY = 'planner.routineLog';
+function rtLogGet() { try { return JSON.parse(localStorage.getItem(RLOG_KEY)) || {}; } catch (e) { return {}; } }
+function rtLogDay(run) {
+  const log = rtLogGet(), day = {};
+  for (const rt of settings.routines) {
+    const st = run.r[rt.name]?.st || {};
+    if (rt.steps.length) day[rt.name] = rt.steps.filter(x => st[x.t] === 'd').length / rt.steps.length;
+  }
+  log[run.date] = day;
+  const keep = Object.keys(log).sort().slice(-60);
+  try { localStorage.setItem(RLOG_KEY, JSON.stringify(Object.fromEntries(keep.map(k => [k, log[k]])))); } catch (e) {}
+}
 const rtNow = () => settings.routines.find(r => r.name === rtName);
 // 처음 열 때: 지금 시각에 맞는 루틴 (시작 시각이 지난 것 중 가장 늦은 것)
 function rtPickByTime() {
@@ -1584,7 +1897,7 @@ function renderRoutine() {
   else {
     const x = rt.steps[cur];
     $('rtNow').innerHTML = `<p class="step">지금 할 일 · ${cur + 1}단계</p><p class="rtname">${esc(x.t)}</p>
-      <p class="clock" id="rtClock">${mmss((+x.m || 0) * 60000)}</p><p class="meta" id="rtOver">${st.at ? '' : `${x.m}분 · 시작하면 카운트다운돼요`}</p>
+      <p class="clock" id="rtClock">${mmss((+x.m || 0) * 60000)}</p><p class="meta" id="rtOver">${st.at ? '' : `${x.m}분 · 시작을 누르면 시간이 줄어들어요`}</p>
       <div class="row timerbtns"><button class="btn" type="button" data-ra="skip">건너뛰기</button>
       ${st.at ? '<button class="btn primary" type="button" data-ra="done">다 했어요</button>' : '<button class="btn primary" type="button" data-ra="start">시작</button>'}</div>`;
     if (st.at) { rtClock(x, st.at); rtTick = setInterval(() => currentView === 'routine' ? rtClock(x, st.at) : clearInterval(rtTick), 1000); }
@@ -1610,7 +1923,7 @@ $('view-routine').addEventListener('click', e => {
   const b = e.target.closest('[data-ra]'); if (!b) return;
   const rt = rtNow(); if (!rt) return;
   const run = rtLoad(), { st, cur } = rtState(rt, run), act = b.dataset.ra;
-  const next = () => { const n = rt.steps.findIndex(x => !st.st[x.t]); st.step = n >= 0 ? rt.steps[n].t : ''; st.at = n >= 0 ? Date.now() : null; if (n < 0) toast(`${rt.name} 루틴 완료 · 수고했어요`); };
+  const next = () => { const n = rt.steps.findIndex(x => !st.st[x.t]); st.step = n >= 0 ? rt.steps[n].t : ''; st.at = n >= 0 ? Date.now() : null; if (n < 0) toast(`${rt.name} 루틴 끝! 수고했어요`); };
   if (act === 'start') { st.at = Date.now(); st.step = rt.steps[cur].t; }
   if (act === 'done' || act === 'skip') { st.st[rt.steps[cur].t] = act === 'done' ? 'd' : 's'; const was = !!st.at; next(); if (!was) st.at = null; }
   if (act === 'reset') { run.r[rt.name] = { st: {}, at: null, step: '' }; }
@@ -1665,20 +1978,20 @@ $('rtEdit').addEventListener('click', e => {
   const k = b.dataset.re, R = settings.routines, rt = rtNow();
   const i = +b.closest('[data-i]')?.dataset.i;
   if (k === 'up' || k === 'down') { const j = i + (k === 'up' ? -1 : 1); [rt.steps[i], rt.steps[j]] = [rt.steps[j], rt.steps[i]]; }
-  if (k === 'del') { if (rt.steps.length === 1) return toast('단계가 하나 이상 필요해요'); toast(`${rt.steps.splice(i, 1)[0].t} 삭제했어요`); }
+  if (k === 'del') { if (rt.steps.length === 1) return toast('단계는 하나 이상 있어야 해요'); toast(`${rt.steps.splice(i, 1)[0].t} 지웠어요`); }
   if (k === 'add') { let n = '새 단계', c = 2; while (rt.steps.some(x => x.t === n)) n = '새 단계 ' + c++; rt.steps.push({ t: n, m: 5 }); }
   if (k === 'newrt') { let n = '새 루틴', c = 2; while (R.some(r => r.name === n)) n = '새 루틴 ' + c++; R.push({ name: n, start: '', steps: [{ t: '첫 단계', m: 5 }] }); rtName = n; }
   if (k === 'delrt') {
-    if (R.length === 1) return toast('루틴이 하나 이상 필요해요');
+    if (R.length === 1) return toast('루틴은 하나 이상 있어야 해요');
     if (!confirm(`${rt.name} 루틴을 지울까요?`)) return;
-    R.splice(R.indexOf(rt), 1); toast(`${rt.name} 루틴을 삭제했어요`); rtName = R[0].name;
+    R.splice(R.indexOf(rt), 1); toast(`${rt.name} 루틴을 지웠어요`); rtName = R[0].name;
   }
   saveSettings(); renderRtEdit();
   if (k === 'add' || k === 'newrt') { const ins = $('rtEdit').querySelectorAll(k === 'add' ? '.rtrow input[data-re="t"]' : 'input[data-re="name"]'); const last = ins[ins.length - 1]; if (last) { last.focus(); last.select(); } }
 });
 
 // ---------- 4) 시작 ----------
-const render = { home: renderHome, todo: renderTodo, cal: renderCal, gym: renderGym, study: renderStudy, stats: renderStats, think: renderThink, routine: renderRoutine };
+const render = { home: renderHome, edit: renderEdit, todo: renderTodo, cal: renderCal, gym: renderGym, study: renderStudy, stats: renderStats, think: renderThink, routine: renderRoutine };
 let currentView = 'todo';
 try { currentView = localStorage.getItem('planner.tab') || 'todo'; } catch (e) {}
 if (!titles[currentView]) currentView = 'todo';
@@ -1720,9 +2033,10 @@ if (!db) {
     $('loginMsg').textContent = '';
   });
   $('logoutBtn').addEventListener('click', async () => {
+    await store.flush();   // 못 보낸 기록이 있으면 나가기 전에 한 번 더 보내요
+    if (store.outbox.length && !confirm(`아직 서버에 못 보낸 기록이 ${store.outbox.length}개 있어요. 그래도 로그아웃할까요?`)) return;
     await db.auth.signOut();
-    store.data = empty(); store.save();   // 이 기기에 남은 기록 지우기 (서버에는 그대로 있어요)
-    $('settingsView').hidden = true;
+    store.data = empty(); store.save(); store.outbox = []; store.saveOutbox();   // 이 기기에 남은 기록 지우기 (서버에는 그대로 있어요)
   });
   // 로그인 상태가 바뀔 때마다 (앱 시작, 로그인, 로그아웃) 실행됩니다
   db.auth.onAuthStateChange((event, session) => {
@@ -1731,17 +2045,30 @@ if (!db) {
     showApp(!!user);
     if (user && user.id !== was) setTimeout(async () => { await Promise.all([store.pull(), syncSettings()]); render[currentView](); }, 0);
   });
-  // 앱으로 다시 돌아올 때마다 다른 기기에서 바뀐 것 받아오기
-  document.addEventListener('visibilitychange', async () => {
-    if (document.visibilityState === 'visible' && user) { await Promise.all([store.pull(), syncSettings()]); render[currentView](); }
-  });
+  // 다른 기기에서 바뀐 것 받아오기: 앱으로 돌아올 때, PC에서 창을 다시 누를 때, 인터넷이 다시 연결될 때,
+  // 그리고 화면을 켜 둔 동안 1분마다. (예전에는 탭을 숨겼다 다시 열 때만 받아와서, PC 창을 켜 둔 채면 안 바뀌었어요)
+  let pulling = false, lastPull = 0;
+  async function refresh(force) {
+    if (!user || pulling || document.visibilityState !== 'visible') return;
+    if (!force && Date.now() - lastPull < 10000) return;   // 너무 자주는 안 해요
+    pulling = true; lastPull = Date.now();
+    try {
+      const sBefore = JSON.stringify(settings);
+      const [changed] = await Promise.all([store.pull(), syncSettings()]);
+      if (changed || JSON.stringify(settings) !== sBefore) render[currentView]();   // 바뀐 게 있을 때만 다시 그려요 (쓰는 중인 글이 안 날아가게)
+    } finally { pulling = false; }
+  }
+  document.addEventListener('visibilitychange', () => refresh(true));
+  window.addEventListener('focus', () => refresh());
+  window.addEventListener('online', () => refresh(true));
+  setInterval(() => refresh(), 60000);
 }
 function koError(m) {
   if (/Invalid login/i.test(m)) return '이메일 또는 비밀번호가 틀렸어요.';
   if (/already registered/i.test(m)) return '이미 가입된 이메일이에요. 로그인해 주세요.';
   if (/Email not confirmed/i.test(m)) return '메일함에서 가입 확인 링크를 먼저 눌러 주세요.';
   if (/Password/i.test(m)) return '비밀번호는 6자 이상이어야 해요.';
-  return '오류가 발생했어요: ' + m;
+  return '문제가 생겼어요: ' + m;
 }
 
 // 오프라인에서도 열리게 하는 서비스 워커 (실제 주소에 올렸을 때만 동작)

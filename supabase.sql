@@ -139,3 +139,6 @@ grant select, insert, update, delete on notes to authenticated;
 
 -- 14) 할 일 메모: 뭘 했는지 자세히 적기 (2026-12-17 추가)
 alter table todos add column if not exists memo text;
+
+-- 15) 일정 끝 시간: 주·일 보기에서 블록 길이로 써요 (2026-12-20 추가)
+alter table events add column if not exists end_time text;

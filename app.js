@@ -14,7 +14,7 @@
 const KEY = 'planner.v1';
 const OKEY = 'planner.outbox';   // 서버에 아직 못 보낸 기록 목록 (이 기기에만)
 const KINDS = ['todos', 'workouts', 'study', 'events', 'gym_times', 'notes'];   // Supabase의 표 이름과 같아요
-const APP_VERSION = '2026.12.20-50';   // 고칠 때마다 올려요. 설정 화면에 보여요
+const APP_VERSION = '2026.12.20-51';   // 고칠 때마다 올려요. 설정 화면에 보여요
 const empty = () => ({ todos: [], workouts: [], study: [], events: [], gym_times: [], notes: [], timer: null });
 
 // config.js에 주소와 키가 있으면 Supabase에 연결, 없으면 null (이 기기에만 저장)
@@ -776,7 +776,17 @@ $('todoFilter').addEventListener('click', e => {
 // ---------- 3-2) 캘린더 ----------
 let calMonth = new Date(); calMonth.setDate(1);
 let selDay = today();
+// 보기 방식: 'day'(일) / 'week'(주, 기본) / 'month'(월). 이 기기에만 기억해요
+const CALMODE_KEY = 'planner.calMode';
+let calMode = (() => { try { return localStorage.getItem(CALMODE_KEY) || 'week'; } catch (e) { return 'week'; } })();
+if (!['day', 'week', 'month'].includes(calMode)) calMode = 'week';
 function renderCal() {
+  $('calMode').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.m === calMode));
+  $('calMonthBox').hidden = calMode !== 'month';
+  $('calTimeBox').hidden = calMode === 'month';
+  $('prevMonth').setAttribute('aria-label', { day: '전날', week: '지난주', month: '지난달' }[calMode]);
+  $('nextMonth').setAttribute('aria-label', { day: '다음 날', week: '다음 주', month: '다음 달' }[calMode]);
+  if (calMode !== 'month') { renderTimeBlocks(); renderDay(); return; }
   const y = calMonth.getFullYear(), m = calMonth.getMonth();
   $('monthLabel').textContent = `${y}년 ${m + 1}월`;
   const start = new Date(y, m, 1 - new Date(y, m, 1).getDay()); // 달력 첫 칸(일요일)
@@ -822,7 +832,7 @@ function renderDay() {
     ${!evs.length && !todos.length && !gym.length && !total ? '<p class="meta">기록이 없어요</p>' : ''}`;
 }
 const evLine = x => `<div class="ev" data-id="${esc(x.id)}">
-      <span class="main">${x.time ? `<b>${esc(x.time)}</b> ` : ''}${esc(x.title)} <span class="meta">${x.remind === -1 && x.notify_at ? ` · 알림 ${atLabel(x.notify_at)}` : x.remind != null ? ` · 알림 ${x.remind === 0 ? '정시' : x.remind >= 1440 ? '하루 전' : x.remind >= 60 ? (x.remind / 60) + '시간 전' : x.remind + '분 전'}` : ''}</span></span>
+      <span class="main">${x.time ? `<b>${esc(x.time)}${x.end_time ? '–' + esc(x.end_time) : ''}</b> ` : ''}${esc(x.title)} <span class="meta">${x.remind === -1 && x.notify_at ? ` · 알림 ${atLabel(x.notify_at)}` : x.remind != null ? ` · 알림 ${x.remind === 0 ? '정시' : x.remind >= 1440 ? '하루 전' : x.remind >= 60 ? (x.remind / 60) + '시간 전' : x.remind + '분 전'}` : ''}</span></span>
       ${catBtn('events', x)}<button class="del" type="button" aria-label="일정 지우기">×</button></div>`;
 // ---------- 이미 만든 할 일·일정의 분류 바꾸기 ----------
 // 줄 오른쪽의 작은 분류 버튼을 누르면 고르는 창이 떠요
@@ -932,6 +942,7 @@ $('evForm').addEventListener('submit', e => {
   e.preventDefault();
   const cat = settings.cats.find(c => c.name === evCat) || settings.cats[0];
   const time = $('evTime').value || null;
+  const end_time = time && $('evEnd').value ? $('evEnd').value : null;   // 끝 시간은 시작 시간이 있을 때만
   const rv = $('evRemind').value;
   let remind = rv === '' ? null : rv === 'custom' ? -1 : +rv;   // -1 = 직접 정한 시각
   // 알릴 시각 = 일정 시각(시간 없으면 오전 9시) - 미리 알릴 분
@@ -946,16 +957,142 @@ $('evForm').addEventListener('submit', e => {
   }
   // 이미 지난 시각이면 알림은 보내지 않아요
   const past = !notify_at || new Date(notify_at) < new Date();
-  store.add('events', { title: $('evTitle').value.trim(), time, date: selDay, cat: cat.name, color: cat.color, remind, notify_at, notified: past });
-  $('evTitle').value = ''; $('evTime').value = ''; $('evAt').value = '';
+  store.add('events', { title: $('evTitle').value.trim(), time, end_time, date: selDay, cat: cat.name, color: cat.color, remind, notify_at, notified: past });
+  $('evTitle').value = ''; $('evTime').value = ''; $('evEnd').value = ''; $('evAt').value = '';
   renderCal(); toast('일정을 추가했어요');
 });
 $('dayDetail').addEventListener('click', e => {
   const ev = e.target.closest('.ev'); if (ev && e.target.closest('.del')) { store.remove('events', ev.dataset.id); renderCal(); }
 });
 $('calGrid').addEventListener('click', e => { const b = e.target.closest('button[data-d]'); if (b) { selDay = b.dataset.d; renderCal(); } });
-$('prevMonth').addEventListener('click', () => { calMonth.setMonth(calMonth.getMonth() - 1); renderCal(); });
-$('nextMonth').addEventListener('click', () => { calMonth.setMonth(calMonth.getMonth() + 1); renderCal(); });
+// ‹ › 는 보기에 따라 하루 / 한 주 / 한 달씩 움직여요
+function calMove(n) {
+  if (calMode === 'month') { calMonth.setMonth(calMonth.getMonth() + n); return renderCal(); }
+  const d = parse(selDay); d.setDate(d.getDate() + n * (calMode === 'week' ? 7 : 1));
+  selDay = ymd(d); calMonth = new Date(d.getFullYear(), d.getMonth(), 1); renderCal();
+}
+$('prevMonth').addEventListener('click', () => calMove(-1));
+$('nextMonth').addEventListener('click', () => calMove(1));
+$('calMode').addEventListener('click', e => {
+  const b = e.target.closest('[data-m]'); if (!b) return;
+  calMode = b.dataset.m; try { localStorage.setItem(CALMODE_KEY, calMode); } catch (err) {}
+  if (calMode === 'month') { const d = parse(selDay); calMonth = new Date(d.getFullYear(), d.getMonth(), 1); }
+  renderCal();
+});
+
+// ---------- 3-2-1) 주·일 보기: 시간 칸에 블록 ----------
+// 일정(시작~끝, 끝이 없으면 1시간), 공부 기록(시작~끝), 운동 시간을 요일 × 시간 칸에 블록으로 그려요.
+// 폰에서도 7일이 한 화면에 들어가게 칸을 좁히고 글씨를 작게 해요. 블록을 누르면 전체 내용이 떠요.
+const HOUR_PX = 44;   // 한 시간 높이
+const monOf = s => { const d = parse(s); d.setDate(d.getDate() - (d.getDay() + 6) % 7); return d; };   // 그 주 월요일
+const hNum = t => { const [h, m] = t.split(':').map(Number); return h + m / 60; };   // '09:30' → 9.5
+const isoH = (iso, day) => { const d = new Date(iso); const off = Math.round((parse(ymd(d)) - parse(day)) / 864e5); return off * 24 + d.getHours() + d.getMinutes() / 60; };
+const hLabel = h => `${String(Math.floor(h) % 24).padStart(2, '0')}:${String(Math.round(h % 1 * 60)).padStart(2, '0')}`;
+// 이 날의 블록들 { kind, id, s, e(시), title, color }
+function dayBlocks(d) {
+  const D = store.data, out = [];
+  for (const x of D.events) if (x.date === d && x.time) {
+    const s = hNum(x.time); let e = x.end_time ? hNum(x.end_time) : s + 1;
+    if (e <= s) e = s + 1;
+    out.push({ kind: 'ev', id: x.id, s, e, title: x.title, color: safeColor(x.color) });
+  }
+  for (const x of D.study) if (x.date === d && x.start_at && x.end_at) {
+    const s = isoH(x.start_at, d), e = isoH(x.end_at, d);
+    if (e > s) out.push({ kind: 'st', id: x.id, s, e, title: x.subject || '공부' });
+  }
+  const g = gymTimeRec(d);
+  if (g && g.start_at && g.end_at) {
+    const s = isoH(g.start_at, d), e = isoH(g.end_at, d);
+    const parts = [...new Set(D.workouts.filter(x => x.date === d).map(x => recPart(x)))];
+    const named = parts.filter(p => p !== '기타');
+    if (e > s) out.push({ kind: 'gy', id: d, s, e, title: named.length ? named.join('·') : '운동' });
+  }
+  // 겹치는 블록은 옆으로 나란히: 겹치는 묶음마다 줄(lane)을 나눠요
+  out.sort((a, b) => a.s - b.s || b.e - a.e);
+  let group = [], groupEnd = -1;
+  const close = () => { const n = Math.max(...group.map(b => b.lane)) + 1; group.forEach(b => b.lanes = n); group = []; };
+  for (const b of out) {
+    if (group.length && b.s >= groupEnd) close();
+    const lanes = []; group.forEach(x => { lanes[x.lane] = Math.max(lanes[x.lane] || 0, x.e); });
+    b.lane = lanes.findIndex(end => end <= b.s); if (b.lane < 0) b.lane = lanes.length;
+    group.push(b); groupEnd = Math.max(groupEnd, b.e);
+  }
+  if (group.length) close();
+  return out;
+}
+// 배경색이 밝으면 검은 글씨, 어두우면 흰 글씨
+const inkOn = c => { const n = parseInt(c.slice(1), 16); return ((n >> 16) * 299 + (n >> 8 & 255) * 587 + (n & 255) * 114) / 1000 > 150 ? '#000' : '#fff'; };
+function renderTimeBlocks() {
+  const days = [];
+  if (calMode === 'day') days.push(selDay);
+  else { const m = monOf(selDay); for (let i = 0; i < 7; i++) { const d = new Date(m); d.setDate(m.getDate() + i); days.push(ymd(d)); } }
+  const a = parse(days[0]), b = parse(days[days.length - 1]);
+  $('monthLabel').textContent = calMode === 'day' ? pretty(selDay)
+    : `${a.getMonth() + 1}월 ${a.getDate()}일 – ${a.getMonth() === b.getMonth() ? '' : (b.getMonth() + 1) + '월 '}${b.getDate()}일`;
+  const blocks = days.map(dayBlocks);
+  const all = blocks.flat();
+  // 보여줄 시간: 기본 8시~22시, 그 밖의 블록이 있으면 늘려요
+  const h0 = Math.max(0, Math.min(8, ...all.map(x => Math.floor(x.s))));
+  const h1 = Math.min(24, Math.max(22, ...all.map(x => Math.ceil(x.e))));
+  const H = (h1 - h0) * HOUR_PX;
+  // 시간 없는 일정은 위 "종일" 줄에
+  const allDay = days.map(d => store.data.events.filter(x => x.date === d && !x.time));
+  const has = (kind, d) => store.data[kind].some(x => x.date === d);
+  const head = days.map(d => {
+    const x = parse(d);
+    const cls = [d === today() && 'is-today', d === selDay && calMode === 'week' && 'sel', x.getDay() === 0 && 'sun'].filter(Boolean).join(' ');
+    return `<button type="button" class="tbday ${cls}" data-d="${d}"><span class="wd">${'일월화수목금토'[x.getDay()]}</span><b>${x.getDate()}</b><span class="dots">${has('todos', d) ? '<i class="dot t"></i>' : ''}</span></button>`;
+  }).join('');
+  const allRow = allDay.some(l => l.length) ? `<div class="tbrow tball"><span class="tbh">종일</span>${allDay.map(l =>
+    `<div>${l.map(x => `<button type="button" class="blk k-ev" data-bk="ev" data-bid="${esc(x.id)}" style="--c:${safeColor(x.color)};--k:${inkOn(safeColor(x.color))}">${esc(x.title)}</button>`).join('')}</div>`).join('')}</div>` : '';
+  let hours = '';
+  for (let h = h0; h < h1; h += 2) hours += `<span style="top:${(h - h0) * HOUR_PX}px">${String(h).padStart(2, '0')}</span>`;
+  const now = new Date(), nowH = now.getHours() + now.getMinutes() / 60;
+  const cols = days.map((d, i) => `<div class="tbcol ${d === today() ? 'is-today' : ''}" data-d="${d}">${blocks[i].map(x => {
+    const top = (x.s - h0) * HOUR_PX, ht = Math.max(18, (Math.min(x.e, h1) - x.s) * HOUR_PX - 2);
+    const style = `top:${top}px;height:${ht}px;left:calc(${x.lane / x.lanes * 100}% + 1px);width:calc(${100 / x.lanes}% - 2px)` + (x.kind === 'ev' ? `;--c:${x.color};--k:${inkOn(x.color)}` : '');
+    return `<button type="button" class="blk k-${x.kind}" data-bk="${x.kind}" data-bid="${esc(x.id)}" style="${style}"><span class="bt">${esc(x.title)}</span>${ht >= 34 && x.lanes === 1 ? `<span class="bm">${hLabel(x.s)}</span>` : ''}</button>`;
+  }).join('')}${d === today() && nowH >= h0 && nowH < h1 ? `<i class="now" style="top:${(nowH - h0) * HOUR_PX}px"></i>` : ''}</div>`).join('');
+  $('tbGrid').className = 'tb ' + calMode;
+  $('tbGrid').innerHTML = `<div class="tbrow tbhead"><span class="tbh"></span>${head}</div>${allRow}
+    <div class="tbrow tbbody" style="height:${H}px;--hp:${HOUR_PX}px"><span class="tbh">${hours}</span>${cols}</div>`;
+}
+$('tbGrid').addEventListener('click', e => {
+  const blk = e.target.closest('[data-bk]');
+  if (blk) return openBlock(blk.dataset.bk, blk.dataset.bid, blk.closest('[data-d]')?.dataset.d);
+  const day = e.target.closest('.tbday');
+  if (day) { selDay = day.dataset.d; if (calMode === 'week') renderCal(); }
+});
+// 블록 자세히 보기
+function openBlock(kind, id, d) {
+  const D = store.data; let title = '', body = '';
+  const line = (k, v) => `<p class="blkline"><span class="meta">${k}</span>${v}</p>`;
+  if (kind === 'ev') {
+    const x = D.events.find(x => x.id === id); if (!x) return;
+    d = x.date; title = x.title;
+    body = line('날짜', pretty(x.date)) + line('시간', x.time ? `${esc(x.time)}${x.end_time ? ' – ' + esc(x.end_time) : ''}` : '종일')
+      + (x.cat ? line('분류', `<i class="cdot" style="background:${safeColor(x.color)}"></i>${esc(x.cat)}`) : '')
+      + `<button class="btn blkdel" type="button" data-evdel="${esc(x.id)}">일정 지우기</button>`;
+  } else if (kind === 'st') {
+    const x = D.study.find(x => x.id === id); if (!x) return;
+    d = x.date; title = x.subject || '공부';
+    body = line('날짜', pretty(x.date)) + line('시간', `${hm(x.start_at)} – ${hm(x.end_at)}`) + line('공부한 시간', mins(x.minutes))
+      + (x.breaks?.length ? line('휴식', x.breaks.filter(b => b.s && b.e).map(b => `${hm(b.s)}–${hm(b.e)}`).join(', ') || `${x.breaks.length}번`) : '');
+  } else {
+    const gt = gymTime(id); d = id; title = '운동';
+    const gym = D.workouts.filter(x => x.date === id);
+    const parts = [...new Set(gym.map(x => recPart(x)))];
+    body = line('날짜', pretty(id)) + (gt ? line('시간', gt.label) : '') + (parts.length ? line('부위', parts.map(esc).join(', ')) : '')
+      + (gym.length ? line('종목', `${new Set(gym.map(x => x.name)).size}개 · ${gym.reduce((a, x) => a + (x.detail?.length || x.sets || 0), 0)}세트`) : '');
+  }
+  if (d && d !== selDay) { selDay = d; renderCal(); }
+  $('blkTitle').textContent = title; $('blkBody').innerHTML = body; $('blkView').hidden = false;
+}
+$('blkView').addEventListener('click', e => {
+  if (e.target === $('blkView') || e.target.id === 'blkClose') { $('blkView').hidden = true; return; }
+  const del = e.target.closest('[data-evdel]');
+  if (del) { store.remove('events', del.dataset.evdel); $('blkView').hidden = true; renderCal(); toast('일정을 지웠어요'); }
+});
 
 // ---------- 3-3) 운동 ----------
 // 세트 입력 줄: 무게와 횟수를 세트마다 따로. 처음엔 3세트, "+ 세트 추가"는 바로 위 세트 값을 복사해요.

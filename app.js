@@ -14,7 +14,7 @@
 const KEY = 'planner.v1';
 const OKEY = 'planner.outbox';   // 서버에 아직 못 보낸 기록 목록 (이 기기에만)
 const KINDS = ['todos', 'workouts', 'study', 'events', 'gym_times', 'notes'];   // Supabase의 표 이름과 같아요
-const APP_VERSION = '2026.12.20-51';   // 고칠 때마다 올려요. 설정 화면에 보여요
+const APP_VERSION = '2026.12.22-52';   // 고칠 때마다 올려요. 설정 화면에 보여요
 const empty = () => ({ todos: [], workouts: [], study: [], events: [], gym_times: [], notes: [], timer: null });
 
 // config.js에 주소와 키가 있으면 Supabase에 연결, 없으면 null (이 기기에만 저장)

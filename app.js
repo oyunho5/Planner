@@ -14,7 +14,7 @@
 const KEY = 'planner.v1';
 const OKEY = 'planner.outbox';   // 서버에 아직 못 보낸 기록 목록 (이 기기에만)
 const KINDS = ['todos', 'workouts', 'study', 'events', 'gym_times', 'notes'];   // Supabase의 표 이름과 같아요
-const APP_VERSION = '2026.12.22-52';   // 고칠 때마다 올려요. 설정 화면에 보여요
+const APP_VERSION = '2026.12.25-53';   // 고칠 때마다 올려요. 설정 화면에 보여요
 const empty = () => ({ todos: [], workouts: [], study: [], events: [], gym_times: [], notes: [], timer: null });
 
 // config.js에 주소와 키가 있으면 Supabase에 연결, 없으면 null (이 기기에만 저장)
@@ -41,29 +41,36 @@ const store = {
   saveOutbox() { try { localStorage.setItem(OKEY, JSON.stringify(this.outbox)); } catch (e) {} },
   queue(kind, id, del) {
     this.outbox = this.outbox.filter(o => !(o.kind === kind && o.id === id));
-    this.outbox.push({ kind, id, del: !!del }); this.saveOutbox();
+    const o = { kind, id, del: !!del };
+    this.outbox.push(o); this.recent.push(o); this.saveOutbox();
+    return o;
   },
+  recent: [],   // 서버에서 받아오는 동안 새로 생긴 일 (받아온 옛 목록이 방금 한 기록을 덮지 않게)
   async cloud(promise, kind, id, del) {
-    if (!db || !user) { if (db && kind) this.queue(kind, id, del); return; }
+    // 먼저 '보낼 목록'에 적고, 잘 보내졌을 때만 지워요 (보내는 중에 앱을 꺼도 안 잃어버려요)
+    const o = kind && this.queue(kind, id, del);
+    if (!user) return;
     const { error } = await promise;
-    if (error) { console.error(error); if (kind) this.queue(kind, id, del); toast('서버 저장 실패. 다음에 다시 보낼게요'); }
+    if (error) { console.error(error); toast('서버 저장 실패. 다음에 다시 보낼게요'); }
+    else if (o) { this.outbox = this.outbox.filter(x => x !== o); this.saveOutbox(); }
   },
   // 못 보낸 기록을 다시 보내요. 고친 기록도 지금 이 기기에 있는 모습 그대로 통째로 보내요.
   async flush() {
     if (!db || !user || !this.outbox.length) return;
-    const left = [];
-    for (const o of this.outbox) {
+    const done = new Set();
+    for (const o of [...this.outbox]) {
       const x = o.del ? null : this.data[o.kind]?.find(x => x.id === o.id);
-      if (!o.del && !x) continue;   // 이미 지운 기록이면 보낼 필요 없어요
+      if (!o.del && !x) { done.add(o); continue; }   // 이미 지운 기록이면 보낼 필요 없어요
       const { error } = o.del ? await db.from(o.kind).delete().eq('id', o.id) : await db.from(o.kind).upsert(x);
-      if (error) { console.error('outbox', o, error); left.push(o); }
+      if (error) { console.error('outbox', o, error); continue; }
+      done.add(o);
     }
-    this.outbox = left; this.saveOutbox();
+    this.outbox = this.outbox.filter(o => !done.has(o)); this.saveOutbox();   // 보내는 사이에 새로 생긴 일은 남겨요
   },
   add(kind, item) {
     item.id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
     this.data[kind].unshift(item); this.save();
-    if (db) this.cloud(db.from(kind).insert(item), kind, item.id);
+    if (db) this.cloud(db.from(kind).upsert(item), kind, item.id);
   },
   remove(kind, id) {
     this.data[kind] = this.data[kind].filter(x => x.id !== id); this.save();
@@ -78,6 +85,7 @@ const store = {
     if (!db || !user) return false;
     await this.flush();   // 먼저 못 보낸 것부터 보내요
     const before = JSON.stringify(KINDS.map(k => this.data[k]));
+    const unsent = [...this.outbox]; this.recent = [];
     const res = await Promise.all(KINDS.map(k => db.from(k).select('*').order('created_at', { ascending: false })));
     // 표마다 따로 확인해요. 한 표가 없어도(예: events 표를 아직 안 만듦) 나머지는 받아와요.
     const ok = KINDS.filter((k, i) => !res[i].error && Array.isArray(res[i].data));
@@ -97,7 +105,7 @@ const store = {
     ok.forEach(k => {
       const remote = res[KINDS.indexOf(k)].data.map(({ user_id, created_at, ...row }) => row);
       // 아직 못 보낸 기록은 서버 것으로 덮어쓰지 않고 이 기기 것을 지켜요 (다음에 다시 보내요)
-      const wait = this.outbox.filter(o => o.kind === k);
+      const wait = [...new Map([...unsent, ...this.recent].map(o => [o.kind + o.id, o])).values()].filter(o => o.kind === k);
       if (!wait.length) return (this.data[k] = remote);
       const gone = new Set(wait.filter(o => o.del).map(o => o.id));
       const mine = new Map(wait.filter(o => !o.del).map(o => [o.id, this.data[k].find(x => x.id === o.id)]).filter(e => e[1]));
@@ -153,56 +161,110 @@ if (!settings.partsV2) {
   try { localStorage.setItem(SKEY, JSON.stringify(settings)); } catch (e) {}
 }
 // 부위·종목·분류(shared)는 계정에도 저장해서 모든 기기가 같게 봐요. 화면 색·모드는 기기마다 따로예요.
-const sharedJSON = () => JSON.stringify({ parts: settings.parts, cats: settings.cats, routines: settings.routines, ddays: settings.ddays });
+const SHARED = ['parts', 'cats', 'routines', 'ddays'];
+const sharedOf = o => Object.fromEntries(SHARED.map(k => [k, o[k]]));
+const sharedJSON = () => JSON.stringify(sharedOf(settings));
 if (settings.savedAt == null)   // 예전 버전에서 고친 적이 있으면 1, 기본 그대로면 0
   settings.savedAt = sharedJSON() === JSON.stringify({ parts: defaultParts(), cats: defaultCats(), routines: defaultRoutines(), ddays: [] }) ? 0 : 1;
 let lastShared = sharedJSON(), pushTimer;
 function saveSettings() {
   const now = sharedJSON();
-  if (now !== lastShared) { lastShared = now; settings.savedAt = Date.now(); clearTimeout(pushTimer); pushTimer = setTimeout(pushSettings, 800); }
+  if (now !== lastShared) { lastShared = now; settings.savedAt = Date.now(); clearTimeout(pushTimer); pushTimer = setTimeout(syncSettings, 800); }
   try { localStorage.setItem(SKEY, JSON.stringify(settings)); } catch (e) {}
 }
-async function pushSettings() {
-  if (!db || !user) return;
-  const { error } = await db.from('user_settings').upsert({ user_id: user.id, data: { parts: settings.parts, cats: settings.cats, routines: settings.routines, ddays: settings.ddays, savedAt: settings.savedAt } });
-  if (error) console.error('settings push', error);
-}
-function mergeShared(remote) {
-  for (const rp of remote.parts || []) {
-    const lp = settings.parts.find(p => p.name === rp.name);
-    if (!lp) { settings.parts.push({ name: rp.name, ex: [...rp.ex] }); continue; }
-    for (const n of rp.ex) if (!settings.parts.some(p => p.ex.includes(n))) lp.ex.push(n);
+// ---------- 기기끼리 종목 맞추기 ----------
+// 예전에는 목록 전체를 "더 늦게 고친 기기" 것으로 통째로 바꿔서, 다른 기기에서 추가한 종목이 사라졌어요.
+// 이제는 마지막으로 맞춘 모습(base)과 비교해서, 양쪽에서 추가한 건 다 남기고 어느 한쪽에서 지운 것만 지워요.
+const same = (a, b) => canon(a) === canon(b);
+// 비교용 글자: 서버(jsonb)가 { } 안의 순서를 바꿔 돌려줘도 같은 걸로 보게 이름순으로 맞춰요
+const canon = v => JSON.stringify(v, (k, x) => x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.keys(x).sort().map(n => [n, x[n]])) : x);
+// 목록 하나를 합치기. key = 같은 것인지 알아보는 이름, both = 양쪽에 다 있을 때 합치는 방법
+function mergeList(base, mine, theirs, key, both) {
+  const map = l => new Map((l || []).map(x => [key(x), x]));
+  const B = map(base), M = map(mine), R = map(theirs);
+  // 순서: 이 기기에서 목록을 고쳤으면 이 기기 순서, 아니면 서버 순서
+  const first = same(base, mine) ? [R, M] : [M, R];
+  const out = [];
+  for (const k of new Set([...first[0].keys(), ...first[1].keys()])) {
+    if (M.has(k) && R.has(k)) out.push(both(B.get(k), M.get(k), R.get(k)));
+    else {   // 한쪽에만 있음: 새로 추가한 것이거나, 지운 뒤에 다른 쪽에서 고친 것이면 남겨요
+      const x = M.has(k) ? M.get(k) : R.get(k);
+      if (!B.has(k) || !same(B.get(k), x)) out.push(x);
+    }
   }
-  for (const rc of remote.cats || []) if (!settings.cats.some(c => c.name === rc.name)) settings.cats.push(rc);
-  for (const rr of remote.routines || []) if (!settings.routines.some(r => r.name === rr.name)) settings.routines.push(rr);
-  for (const rd of remote.ddays || []) if (!settings.ddays.some(d => d.name === rd.name && d.date === rd.date)) settings.ddays.push(rd);
+  return out;
 }
-// 처음 맞춘 뒤에는: 서버와 비교해서 더 최근에 고친 쪽으로 맞춰요
-async function syncSettings() {
-  if (!db || !user) return;
-  const { data, error } = await db.from('user_settings').select('data').maybeSingle();
-  if (error) { console.error('settings pull', error); return; }
-  const remote = data?.data;
-  // 이 기기가 처음 맞추는 거면: 서버 것과 이 기기 것을 합쳐요 (어느 쪽 종목도 사라지지 않게)
-  if (!settings.synced) {
-    if (remote) mergeShared(remote);
-    settings.synced = true; settings.savedAt = Date.now(); lastShared = sharedJSON();
+const pick = (b, m, r) => (b !== undefined && same(b, m) ? r : m);   // 이 기기에서 안 고쳤으면 서버 것
+const byName = x => x.name;
+function mergeShared(base, mine, theirs) {
+  const b = base || {};
+  return {
+    parts: mergeList(b.parts, mine.parts, theirs.parts, byName, (pb, pm, pr) => ({ ...pr, ...pm, ex: mergeList(pb?.ex, pm.ex, pr.ex, n => n, (x, y) => y) })),
+    cats: mergeList(b.cats, mine.cats, theirs.cats, byName, pick),
+    routines: mergeList(b.routines, mine.routines, theirs.routines, byName, pick),
+    ddays: mergeList(b.ddays, mine.ddays, theirs.ddays, d => d.name + '|' + d.date, pick)
+  };
+}
+let syncing = null, syncAgain = false;
+// 한 번에 하나씩만 맞춰요. 맞추는 중에 또 고치면 끝난 뒤 한 번 더 해요
+function syncSettings() {
+  if (syncing) { syncAgain = true; return syncing; }
+  return (syncing = (async () => {
+    try { do { syncAgain = false; await syncOnce(); } while (syncAgain); }
+    catch (e) { console.error('settings sync', e); }
+    finally { syncing = null; }
+  })());
+}
+async function syncOnce() {
+  clearTimeout(pushTimer);
+  for (let i = 0; i < 4 && db && user; i++) {
+    const { data, error } = await db.from('user_settings').select('data').maybeSingle();
+    if (error) { console.error('settings pull', error); return; }   // 못 보낸 건 이 기기에 남아 있다가 다음에 다시 맞춰요
+    const got = data?.data;
+    const mine = JSON.parse(sharedJSON());
+    // 예전 버전이 저장한 서버 데이터에 없는 칸(루틴·D-day 등)은 이 기기 것을 그대로 써요
+    const theirs = Object.fromEntries(SHARED.map(k => [k, Array.isArray(got?.[k]) ? got[k] : mine[k]]));
+    // 처음 맞추는 새 기기(기본 종목 그대로)면 기본 종목이 base → 계정에서 지운 기본 종목이 되살아나지 않아요
+    const base = settings.base || (settings.savedAt === 0 && !settings.synced ? mine : got && got.savedAt === settings.savedAt ? theirs : null);
+    const merged = mergeShared(base, mine, theirs);
+    for (const k of ['parts', 'cats']) if (!merged[k].length) merged[k] = mine[k];   // 부위·분류는 하나 이상 있어야 해요
+    let at = got?.savedAt || 0;
+    if (!got || !same(merged, sharedOf(got))) {
+      // 읽은 뒤에 다른 기기가 먼저 고쳤으면(savedAt이 달라짐) 저장하지 않고 다시 읽어서 합쳐요
+      at = Math.max(Date.now(), at + 1);
+      const next = { ...merged, savedAt: at };
+      let res;
+      if (!data) res = await db.from('user_settings').insert({ user_id: user.id, data: next });
+      else {
+        const u = db.from('user_settings').update({ data: next }).eq('user_id', user.id);
+        res = await (got?.savedAt == null ? u.is('data->>savedAt', null) : u.eq('data->>savedAt', String(got.savedAt))).select('user_id');
+      }
+      if (res.error && res.error.code !== '23505') { console.error('settings push', res.error); return; }
+      if (res.error || (data && !res.data?.length)) continue;
+    }
+    // 저장하는 사이에 이 기기에서 또 고쳤으면 그것도 합쳐서 남겨요
+    const now = sharedOf(settings), changed = !same(now, mine);
+    const partName = settings.parts[gymPart]?.name;
+    Object.assign(settings, changed ? mergeShared(mine, now, merged) : merged);
+    gymPart = Math.max(0, settings.parts.findIndex(p => p.name === partName));   // 순서가 바뀌어도 보던 부위 그대로
+    settings.base = JSON.parse(JSON.stringify(merged)); settings.synced = true; settings.savedAt = at;
+    lastShared = sharedJSON(); if (changed) syncAgain = true;
     try { localStorage.setItem(SKEY, JSON.stringify(settings)); } catch (e) {}
-    return pushSettings();
-  }
-  if (!remote || (settings.savedAt || 0) > (remote.savedAt || 0)) return pushSettings();
-  // 예전 버전이 저장한 서버 데이터에는 루틴이 없어요 → 그럴 땐 이 기기 루틴을 그대로 둬요
-  const rRoutines = Array.isArray(remote.routines) ? remote.routines : settings.routines;
-  const rDdays = Array.isArray(remote.ddays) ? remote.ddays : settings.ddays;   // D-day도 마찬가지
-  if ((remote.savedAt || 0) > (settings.savedAt || 0) || sharedJSON() !== JSON.stringify({ parts: remote.parts, cats: remote.cats, routines: rRoutines, ddays: rDdays })) {
-    if (Array.isArray(remote.parts) && remote.parts.length) settings.parts = remote.parts;
-    if (Array.isArray(remote.cats) && remote.cats.length) settings.cats = remote.cats;
-    settings.routines = rRoutines;
-    settings.ddays = rDdays;
-    settings.savedAt = remote.savedAt || 0; lastShared = sharedJSON();
-    try { localStorage.setItem(SKEY, JSON.stringify(settings)); } catch (e) {}
+    if (!same(merged, mine)) redrawShared();
+    return;
   }
 }
+// 다른 기기에서 온 게 있으면 지금 화면과 열려 있는 편집 창을 새로 그려요
+function redrawShared() {
+  if ($('appMain').hidden) return;
+  render[currentView]();
+  if (!$('exMgrView').hidden) renderExMgr();
+  if (!$('catView').hidden) renderCatEdit();
+  if (!$('ddayView').hidden) renderDday();
+  if (!$('rtEditView').hidden) renderRtEdit();
+}
+// 앱을 끄거나 다른 앱으로 갈 때, 아직 안 보낸 게 있으면 기다리지 않고 바로 보내요
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && settings.base && !same(sharedOf(settings), settings.base)) syncSettings(); });
 
 // 배경색이 밝으면 글자는 검정, 어두우면 흰색 (읽기 쉽게)
 const textOn = hex => { const n = parseInt(hex.slice(1), 16); const l = 0.299 * (n >> 16) + 0.587 * (n >> 8 & 255) + 0.114 * (n & 255); return l > 150 ? '#000000' : '#ffffff'; };
@@ -405,6 +467,8 @@ $('exMgr').addEventListener('change', e => {
   const v = e.target.value.trim();
   if (act === 'rnpart') {
     if (!v || P.some((p, k) => k !== i && p.name === v)) { toast('비어 있거나 이미 있는 이름이에요'); return renderExMgr(); }
+    for (const x of store.data.workouts) if (x.detail?.[0]?.part === P[i].name)
+      store.update('workouts', x.id, { detail: x.detail.map((d, k) => k ? d : { ...d, part: v }) });
     moveNotes(['gym'], P[i].name, v); if (mgFold.delete(P[i].name)) mgFold.add(v); P[i].name = v;
   }
   if (act === 'rnex') {
@@ -1098,7 +1162,7 @@ $('blkView').addEventListener('click', e => {
 // 세트 입력 줄: 무게와 횟수를 세트마다 따로. 처음엔 3세트, "+ 세트 추가"는 바로 위 세트 값을 복사해요.
 // 드롭세트: 한 세트 안에서 무게를 내려 가며 이어서 하는 것. 세트 줄의 "드롭"을 누르면 아래에 줄이 붙어요.
 let setDraft = [1, 2, 3].map(() => ({ kg: '', reps: 10, drops: [] }));
-const numIn = (v, f, label, extra = '') => `<input type="number" inputmode="${f === 'kg' ? 'decimal' : 'numeric'}" min="${f === 'kg' ? 0 : 1}" ${f === 'kg' ? 'step="0.5" placeholder="맨몸"' : ''} value="${esc(v)}" data-f="${f}" ${extra} aria-label="${label}">`;
+const numIn = (v, f, label, extra = '') => `<input type="number" inputmode="${f === 'kg' ? 'decimal' : 'numeric'}" min="${f === 'kg' ? 0 : 1}" ${f === 'kg' ? 'step="any" placeholder="맨몸"' : ''} value="${esc(v)}" data-f="${f}" ${extra} aria-label="${label}">`;
 function renderSets() {
   $('setRows').innerHTML = setDraft.map((d, i) => `<div class="setrow" data-i="${i}">
       <span class="setno">${i + 1}</span>
@@ -1180,10 +1244,13 @@ const partOf = name => (settings.parts.find(p => p.ex.includes(name)) || {}).nam
 // 한 종목이 여러 부위에 들어 있을 수 있어요 (예: 덤벨 풀오버 → 가슴·어깨·등)
 const partsOf = name => settings.parts.filter(p => p.ex.includes(name)).map(p => p.name);
 // 기록 하나가 어느 부위 운동인지: 부위가 하나뿐인 종목이면 그 부위.
-// 여러 부위에 든 종목이면 그날 함께 한 다른 운동의 부위를 따라가요 (바로 다음에 한 운동을 먼저 봐요).
+// 여러 부위에 든 종목은 기록할 때 고른 부위. 그게 없는 예전 기록이면 그날 함께 한 다른 운동의 부위를 따라가요 (바로 다음에 한 운동을 먼저 봐요).
 // 예: 풀오버 → 사이드 레터럴 레이즈를 했으면 그날 풀오버는 어깨 운동
 function recPart(x, name = x.name) {
   const cand = partsOf(name);
+  // 기록할 때 고른 부위가 있으면 그 부위 (등에서 기록했으면 등 운동). 그 뒤로 옮기거나 지운 부위면 아래 방법으로 찾아요
+  const picked = name === x.name && x.detail?.[0]?.part;
+  if (picked && (cand.includes(picked) || (!cand.length && settings.parts.some(p => p.name === picked)))) return picked;
   if (cand.length < 2) return cand[0] || '기타';
   const day = dayOrder(store.data.workouts.filter(r => r.date === x.date));
   const i = day.indexOf(x);
@@ -1278,8 +1345,16 @@ function openAdd(mode) {
   addMode = mode;
   $('addForm').hidden = false;
   $('addInput').placeholder = mode === 'part' ? '새 부위 이름 (예: 하체)' : `${settings.parts[gymPart].name}에 넣을 종목 이름`;
+  // 기록에는 있는데 목록에 없는 종목 (목록에서 사라졌던 종목을 눌러서 다시 넣기)
+  const lost = mode !== 'ex' ? [] : [...new Set(store.data.workouts.map(x => x.name))].filter(n => !partsOf(n).length);
+  $('lostEx').hidden = !lost.length;
+  $('lostEx').innerHTML = '<span class="meta">사라진 종목 다시 넣기</span>' + lost.map(n => `<button type="button" data-lost="${esc(n)}">+ ${esc(n)}</button>`).join('');
   $('addInput').value = ''; $('addInput').focus();
 }
+$('lostEx').addEventListener('click', e => {
+  const b = e.target.closest('[data-lost]'); if (!b) return;
+  $('addInput').value = b.dataset.lost; $('addForm').requestSubmit();
+});
 $('partChips').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
   if (b.dataset.edit) return openExMgr();   // 부위·종목 편집 화면 열기
@@ -1306,7 +1381,7 @@ $('addForm').addEventListener('submit', e => {
     if (ex.includes(name)) return toast('이미 있는 종목이에요');
     ex.push(name); gymEx = name;
   }
-  saveSettings(); $('addForm').hidden = true; renderGym(); toast('추가했어요');
+  saveSettings(); $('addForm').hidden = $('lostEx').hidden = true; renderGym(); toast('추가했어요');
 });
 $('gymAllBtn').addEventListener('click', () => { gymAll = !gymAll; renderGym(); });
 $('gymForm').addEventListener('submit', e => {
@@ -1314,6 +1389,8 @@ $('gymForm').addEventListener('submit', e => {
   if (!gymEx) return toast('먼저 위에서 종목을 골라 주세요');
   const detail = readSets();
   if (!detail.length) return toast('횟수를 한 세트 이상 적어 주세요');
+  const part = settings.parts[gymPart]?.name;
+  if (part) detail[0].part = part;   // 어느 부위에서 기록했는지 (첫 세트에 같이 저장)
   // sets/reps/kg 칸은 예전 방식과 맞추려고 같이 저장해요 (세트 수, 첫 세트 횟수, 가장 무거운 무게)
   const kgs = detail.map(d => d.kg).filter(k => k != null);
   store.add('workouts', { name: gymEx, sets: detail.length, reps: detail[0].reps, kg: kgs.length ? Math.max(...kgs) : null, detail, date: $('gymDate').value || today() });
@@ -1997,9 +2074,19 @@ try { currentView = localStorage.getItem('planner.tab') || 'todo'; } catch (e) {
 if (!titles[currentView]) currentView = 'todo';
 
 store.load();
-const n = new Date();
-$('today').textContent = `${n.getFullYear()}년 ${pretty(today())}`;
-['todoDate', 'gymDate', 'studyDate'].forEach(id => $(id).value = today());
+// 날짜 칸을 오늘로. 앱을 켜 둔 채 날이 바뀌면 다시 맞춰요
+// (예전에는 어제 날짜로 남아 있어서, 오늘 한 운동이 어제 기록으로 들어갔어요)
+let shownDay = '';
+function syncDay() {
+  const d = today(); if (d === shownDay) return false;
+  $('today').textContent = `${new Date().getFullYear()}년 ${pretty(d)}`;
+  ['todoDate', 'gymDate', 'studyDate'].forEach(id => { if (!shownDay || $(id).value === shownDay) $(id).value = d; });   // 직접 고른 다른 날짜는 그대로 둬요
+  shownDay = d; return true;
+}
+syncDay();
+const dayCheck = () => { if (document.visibilityState === 'visible' && syncDay() && !$('appMain').hidden) render[currentView](); };
+document.addEventListener('visibilitychange', dayCheck);
+setInterval(dayCheck, 30000);
 renderTabs();
 $('tabs').addEventListener('click', e => {
   if (e.target.closest('.home')) { homeEditing = false; showView('home'); return; }
@@ -2036,7 +2123,7 @@ if (!db) {
     await store.flush();   // 못 보낸 기록이 있으면 나가기 전에 한 번 더 보내요
     if (store.outbox.length && !confirm(`아직 서버에 못 보낸 기록이 ${store.outbox.length}개 있어요. 그래도 로그아웃할까요?`)) return;
     await db.auth.signOut();
-    store.data = empty(); store.save(); store.outbox = []; store.saveOutbox();   // 이 기기에 남은 기록 지우기 (서버에는 그대로 있어요)
+    store.data = empty(); store.save(); store.outbox = []; store.saveOutbox(); delete settings.base; saveSettings();   // 이 기기에 남은 기록 지우기 (서버에는 그대로 있어요)
   });
   // 로그인 상태가 바뀔 때마다 (앱 시작, 로그인, 로그아웃) 실행됩니다
   db.auth.onAuthStateChange((event, session) => {
